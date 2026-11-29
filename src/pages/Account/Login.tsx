@@ -5,6 +5,7 @@ import { toast } from 'react-hot-toast';
 import { LogIn, Mail, Lock, Chrome } from 'lucide-react';
 import SEO from '../../components/SEO';
 import { useCartStore } from '../../store/cartStore';
+import { consumePendingOrderItem, peekPendingOrderItem, saveDirectBuyItem } from '../../lib/pendingOrderAction';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -24,27 +25,31 @@ export default function Login() {
     setLoading(true);
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim(),
         password,
       });
 
       if (error) throw error;
 
-      // Restore pending cart item if user was prompted to login before adding to cart
-      try {
-        const pendingStr = sessionStorage.getItem('zorando_pending_cart_item');
-        if (pendingStr) {
-          const pending = JSON.parse(pendingStr);
-          if (pending && pending.product) {
-            useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
-            sessionStorage.removeItem('zorando_pending_cart_item');
-            toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
-          }
+      let destination = from;
+      const pending = consumePendingOrderItem();
+      if (pending && pending.product) {
+        if (pending.intent === 'checkout') {
+          saveDirectBuyItem({
+            ...pending.product,
+            quantity: pending.quantity || 1,
+            selectedVariation: pending.selectedVariation,
+            cartItemId: `${pending.product.id}` + (pending.selectedVariation ? `-${pending.selectedVariation.id}` : '')
+          });
+          destination = '/checkout';
+        } else {
+          useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
+          toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
         }
-      } catch (err) {}
+      }
 
       toast.success('Bon retour sur Zorando !');
-      navigate(from, { replace: true });
+      navigate(destination, { replace: true });
     } catch (error: any) {
       console.error("Login error:", error);
       const msg = error.message?.toLowerCase();
@@ -66,10 +71,13 @@ export default function Login() {
       return;
     }
     try {
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const pending = peekPendingOrderItem();
+      const target = pending?.intent === 'checkout' ? '/checkout' : from;
+      localStorage.setItem('zorando_auth_redirect', target);
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/account/dashboard`
+          redirectTo: `${window.location.origin}/auth/callback`
         }
       });
       
@@ -183,7 +191,7 @@ export default function Login() {
         <div className="text-center mt-6">
           <p className="text-sm text-gray-600">
             Nouveau sur Zorando ?{' '}
-            <Link to="/account/register" className="font-bold text-orange-600 hover:underline">
+            <Link to="/account/register" state={location.state} className="font-bold text-orange-600 hover:underline">
               Créer un compte
             </Link>
           </p>

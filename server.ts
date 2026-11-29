@@ -827,9 +827,13 @@ app.get('*', async (req, res, next) => {
           if (!Array.isArray(product.variations)) {
             product.variations = [];
           }
-          product.variations.forEach((v: any) => {
-            if (v && v.stock !== undefined) v.stock = Number(v.stock) || 0;
-          });
+          const parentStock = Number(product.stock) || 0;
+          product.variations = product.variations
+            .filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '')
+            .map((v: any) => {
+              const hasExplicit = v.stock !== undefined && v.stock !== null && String(v.stock).trim() !== '' && !isNaN(Number(v.stock));
+              return { ...v, attribute: v.attribute || '', stock: hasExplicit ? Number(v.stock) : parentStock };
+            });
 
           // Parse key_points
           let keyPointsList: string[] = [];

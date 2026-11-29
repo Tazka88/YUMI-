@@ -15,6 +15,7 @@ import { formatPrice, getProductEffectivePrice, isPromoActive, calculateDiscount
 import { fetchWithCache } from '../lib/utils';
 import { sendCapiEvent, generateEventId } from '../lib/capi';
 import { useCommunesStore } from '../store/useCommunesStore';
+import { getDirectBuyItem, saveDirectBuyItem, clearDirectBuyItem } from '../lib/pendingOrderAction';
 
 interface Wilaya {
   id: number;
@@ -25,6 +26,31 @@ interface Wilaya {
   is_active: number;
 }
 
+const normalizeWilayaCode = (raw: any, wilayasList: Wilaya[]): string => {
+  if (!raw || wilayasList.length === 0) return '';
+  const str = String(raw).trim();
+  const numMatch = str.match(/^(\d+)/);
+  if (numMatch) {
+    const candidate = String(Number(numMatch[1]));
+    const padded = candidate.padStart(2, '0');
+    const byNum = wilayasList.find(w => w.number === candidate || w.number === padded || Number(w.number) === Number(candidate));
+    if (byNum) return byNum.number;
+  }
+  const cleanName = str.replace(/^\d+\s*-\s*/, '').trim().toLowerCase();
+  const byName = wilayasList.find(w => w.name.toLowerCase() === cleanName || w.name.toLowerCase() === str.toLowerCase());
+  return byName ? byName.number : '';
+};
+
+const cleanAlgeriaPhone = (raw: string): string => {
+  let cleaned = (raw || '').replace(/[\s.\-()]/g, '');
+  if (cleaned.startsWith('+2130')) {
+    cleaned = '+213' + cleaned.slice(5);
+  } else if (cleaned.startsWith('002130')) {
+    cleaned = '00213' + cleaned.slice(6);
+  }
+  return cleaned;
+};
+
 export default function Checkout() {
   const { items, total, clearCart, syncCustomerInfo, appliedPromo, setAppliedPromo, appliedVoucher, setAppliedVoucher } = useCartStore();
   const { user, profile, loading: authLoading, refreshProfile } = useAuth();
@@ -33,7 +59,14 @@ export default function Checkout() {
   const supabase = getSupabase();
   const { communes: ALGERIA_COMMUNES, fetchCommunes } = useCommunesStore();
 
-  const directBuyItem = location.state?.directBuyItem;
+  const stateDirectBuyItem = location.state?.directBuyItem;
+  const directBuyItem = stateDirectBuyItem || getDirectBuyItem();
+  useEffect(() => {
+    if (stateDirectBuyItem) {
+      saveDirectBuyItem(stateDirectBuyItem);
+    }
+  }, [stateDirectBuyItem]);
+
   const checkoutItems = directBuyItem ? [directBuyItem] : items;
   const checkoutTotal = directBuyItem ? getProductEffectivePrice(directBuyItem) * directBuyItem.quantity : total();
   
@@ -127,12 +160,13 @@ export default function Checkout() {
             
             // Pre-fill with primary if form is empty
             const primary = data.find((a: any) => (a.is_primary || a.isPrimary));
-            if (primary && !formData.wilaya) {
+            if (primary && !formData.wilaya && wilayas.length > 0) {
+              const normalizedWilaya = normalizeWilayaCode(primary.wilaya, wilayas);
               setFormData(prev => ({
                 ...prev,
-                wilaya: primary.wilaya?.split(' ')[0] || '',
-                commune: primary.commune || '',
-                address: primary.address || '',
+                wilaya: normalizedWilaya || prev.wilaya,
+                commune: primary.commune || prev.commune,
+                address: primary.address || prev.address,
                 phone: primary.phone || prev.phone
               }));
             }
@@ -143,16 +177,12 @@ export default function Checkout() {
       };
       fetchSavedAddresses();
     }
-  }, [user]);
+  }, [user, wilayas.length]);
 
   // Synchronize form with user & profile when available
   useEffect(() => {
     if (user && wilayas.length > 0) {
-      let wilayaNum = profile?.wilaya || '';
-      if (isNaN(Number(wilayaNum))) {
-        const found = wilayas.find(w => w.name === profile?.wilaya);
-        if (found) wilayaNum = found.number;
-      }
+      const wilayaNum = normalizeWilayaCode(profile?.wilaya, wilayas);
 
       const extractedName = (profile?.first_name || profile?.firstName)
         ? `${profile?.first_name || profile?.firstName} ${profile?.last_name || profile?.lastName || ''}`.trim()
@@ -489,10 +519,11 @@ export default function Checkout() {
   }, [trackingIds.fb, checkoutItems, checkoutTotal]);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!directBuyItem && items.length === 0 && !orderSuccess) {
       navigate('/cart');
     }
-  }, [items, navigate, orderSuccess, directBuyItem]);
+  }, [authLoading, items, navigate, orderSuccess, directBuyItem]);
 
   const handleCommuneChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setFormData({ ...formData, commune: e.target.value });
@@ -506,11 +537,7 @@ export default function Checkout() {
   };
 
   const handleSelectSavedAddress = (addr: any) => {
-    let wilayaNumber = addr.wilaya?.split(' ')[0] || '';
-    if (isNaN(Number(wilayaNumber)) && wilayas.length > 0) {
-      const found = wilayas.find(w => w.name === addr.wilaya);
-      if (found) wilayaNumber = found.number;
-    }
+    const wilayaNumber = normalizeWilayaCode(addr.wilaya, wilayas);
 
     setFormData(prev => ({
       ...prev,
@@ -617,7 +644,7 @@ export default function Checkout() {
     }
 
     const phoneRegex = /^(0[567]\d{8}|(?:\+213|00213)[567]\d{8})$/;
-    const cleanPhone = formData.phone.replace(/\s+/g, '');
+    const cleanPhone = cleanAlgeriaPhone(formData.phone);
     if (!phoneRegex.test(cleanPhone)) {
       toast.error('Veuillez entrer un numéro de téléphone valide (ex: 0555 12 34 56)');
       return;
@@ -646,42 +673,62 @@ export default function Checkout() {
     setIsSavingProfile(true);
     try {
       if (user && supabase) {
-        const nameParts = formData.name.trim().split(' ');
+        const nameParts = formData.name.trim().split(/\s+/);
         const firstName = nameParts[0] || '';
         const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
 
         // Upsert profiles table in Supabase
-        await supabase.from('profiles').upsert({
+        const { error: profileError } = await supabase.from('profiles').upsert({
           id: user.id,
           first_name: firstName,
           last_name: lastName,
           email: user.email || formData.email,
-          phone: formData.phone,
+          phone: cleanPhone,
           wilaya: formData.wilaya,
           commune: formData.commune,
           full_address: formData.address,
           updated_at: new Date().toISOString()
         });
+        if (profileError) throw profileError;
 
-        // Save as primary address for future 1-click orders
+        // Save or update primary address cleanly without duplicates
         if (deliveryMode === 'domicile' && formData.address) {
-          await supabase.from('addresses').upsert({
+          const existingPrimary = savedAddresses.find((a: any) => a.is_primary || a.isPrimary);
+          const addressPayload = {
             profile_id: user.id,
             title: 'Adresse principale',
             first_name: firstName,
             last_name: lastName,
-            phone: formData.phone,
+            phone: cleanPhone,
             wilaya: formData.wilaya,
             commune: formData.commune,
             address: formData.address,
             is_primary: true,
             updated_at: new Date().toISOString()
-          });
+          };
+          if (existingPrimary?.id) {
+            const { error: addrErr } = await supabase
+              .from('addresses')
+              .update(addressPayload)
+              .eq('id', existingPrimary.id);
+            if (addrErr) console.error('Address update error:', addrErr);
+          } else {
+            const { data: insertedAddr, error: addrErr } = await supabase
+              .from('addresses')
+              .insert(addressPayload)
+              .select();
+            if (addrErr) {
+              console.error('Address insert error:', addrErr);
+            } else if (Array.isArray(insertedAddr) && insertedAddr.length > 0) {
+              setSavedAddresses(prev => [...prev, insertedAddr[0]]);
+            }
+          }
         }
 
         await refreshProfile();
       }
 
+      setFormData(prev => ({ ...prev, phone: cleanPhone }));
       setIsEditingDeliveryInfo(false);
       toast.success('Informations enregistrées !');
     } catch (err: any) {
@@ -695,27 +742,59 @@ export default function Checkout() {
   // Submit Final Order
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    setIsSubmitting(true);
+    if (isSubmitting) return;
+
+    if (checkoutItems.length === 0) {
+      toast.error('Votre panier est vide.');
+      navigate('/cart');
+      return;
+    }
+
+    if (!formData.name?.trim()) {
+      toast.error('Veuillez renseigner votre nom complet');
+      setIsEditingDeliveryInfo(true);
+      return;
+    }
 
     const phoneRegex = /^(0[567]\d{8}|(?:\+213|00213)[567]\d{8})$/;
-    const cleanPhone = formData.phone.replace(/\s+/g, '');
+    const cleanPhone = cleanAlgeriaPhone(formData.phone);
     if (!phoneRegex.test(cleanPhone)) {
       toast.error('Veuillez entrer un numéro de téléphone valide');
-      setIsSubmitting(false);
+      setIsEditingDeliveryInfo(true);
+      return;
+    }
+
+    if (!formData.wilaya || !formData.commune) {
+      toast.error('Veuillez sélectionner votre wilaya et votre commune');
+      setIsEditingDeliveryInfo(true);
       return;
     }
 
     const isBureau = deliveryMode === 'bureau';
-    const selectedOffice = isBureau ? offices.find(o => o.id === Number(officeId) || o.id === officeId) : null;
-    const finalAddress = isBureau && selectedOffice ? `Point Relais: ${selectedOffice.name} - ${selectedOffice.address}` : formData.address;
+    const selectedOffice = isBureau ? offices.find(o => String(o.id) === String(officeId)) : null;
+
+    if (isBureau && !selectedOffice) {
+      toast.error('Veuillez sélectionner un point relais de retrait valide');
+      setIsEditingDeliveryInfo(true);
+      return;
+    }
+
+    if (!isBureau && !formData.address?.trim()) {
+      toast.error('Veuillez préciser votre adresse de livraison');
+      setIsEditingDeliveryInfo(true);
+      return;
+    }
+
+    setIsSubmitting(true);
+    const finalAddress = isBureau && selectedOffice ? `Point Relais: ${selectedOffice.name} - ${selectedOffice.address}` : formData.address.trim();
 
     const activePromoCode = hasActivePromo && appliedPromo ? appliedPromo.code : null;
     const activeVoucherCode = appliedVoucher && voucherDiscount > 0 ? appliedVoucher.code : null;
 
     const orderData = {
-      customer_name: formData.name,
+      customer_name: formData.name.trim(),
       customer_email: formData.email || user?.email || '',
-      customer_phone: formData.phone,
+      customer_phone: cleanPhone,
       wilaya: wilayas.find(w => w.number === formData.wilaya)?.name || formData.wilaya,
       commune: isBureau && selectedOffice ? selectedOffice.commune : formData.commune,
       address: finalAddress,
@@ -734,7 +813,9 @@ export default function Checkout() {
         product_id: item.id,
         quantity: item.quantity,
         price: getProductEffectivePrice(item),
-        variation: item.selectedVariation ? `${item.selectedVariation.attribute} : ${item.selectedVariation.value}` : null
+        variation: item.selectedVariation
+          ? (item.selectedVariation.attribute ? `${item.selectedVariation.attribute} : ${item.selectedVariation.value}` : String(item.selectedVariation.value))
+          : null
       }))
     };
 
@@ -757,6 +838,7 @@ export default function Checkout() {
         const responseData = await res.json();
         setCreatedOrderId(responseData.order_id || `#${responseData.id}`);
         setOrderSuccess(true);
+        clearDirectBuyItem();
         if (!directBuyItem) {
           clearCart();
         } else {
@@ -893,20 +975,27 @@ export default function Checkout() {
   }
 
   // Helper for filtered offices in current wilaya/commune
-  const filteredOffices = offices.filter(o => {
-    const matchWilaya = !formData.wilaya || Number(o.wilaya) === Number(formData.wilaya);
-    if (!matchWilaya) return false;
-    if (!formData.commune) return true;
-    if (!o.commune) return false;
-    
-    const normalizeCommune = (s: string) => (s||'').toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, '').replace(/[aeiouy]/g, '');
-    const c1 = normalizeCommune(o.commune);
-    const c2 = normalizeCommune(formData.commune);
-    
-    return c1 === c2 || 
-      o.commune.toLowerCase().includes(formData.commune.toLowerCase()) || 
-      formData.commune.toLowerCase().includes(o.commune.toLowerCase());
+  const activeWilayaObj = wilayas.find(w => w.number === formData.wilaya);
+  const wilayaOffices = offices.filter(o => {
+    if (!formData.wilaya) return true;
+    if (Number(o.wilaya) === Number(formData.wilaya)) return true;
+    if (activeWilayaObj && String(o.wilaya || '').toLowerCase() === activeWilayaObj.name.toLowerCase()) return true;
+    return false;
   });
+
+  const normalizeCommuneStr = (s: string) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+  const communeOffices = formData.commune
+    ? wilayaOffices.filter(o => {
+        if (!o.commune) return false;
+        const c1 = normalizeCommuneStr(o.commune);
+        const c2 = normalizeCommuneStr(formData.commune);
+        return c1 === c2 || c1.includes(c2) || c2.includes(c1);
+      })
+    : wilayaOffices;
+
+  const isUsingWilayaFallbackOffices = Boolean(formData.commune && communeOffices.length === 0 && wilayaOffices.length > 0);
+  const filteredOffices = isUsingWilayaFallbackOffices ? wilayaOffices : communeOffices;
+  const hasStopDeskSupport = offices.length > 0 && (!formData.wilaya || wilayaOffices.length > 0);
 
   const selectedOfficeObj = deliveryMode === 'bureau' ? offices.find(o => String(o.id) === String(officeId)) : null;
 
@@ -1371,20 +1460,29 @@ export default function Checkout() {
                         <span className="text-[11px] text-gray-500 mt-0.5">Livré directement chez vous</span>
                       </label>
 
-                      <label className={`cursor-pointer rounded-xl border-2 p-3.5 flex flex-col items-center justify-center transition-all ${
-                        deliveryMode === 'bureau' ? 'border-orange-500 bg-orange-50 text-orange-900 shadow-sm' : 'border-gray-200 hover:border-gray-300 text-gray-700'
+                      <label className={`rounded-xl border-2 p-3.5 flex flex-col items-center justify-center transition-all ${
+                        !hasStopDeskSupport
+                          ? 'border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed opacity-70'
+                          : deliveryMode === 'bureau'
+                            ? 'cursor-pointer border-orange-500 bg-orange-50 text-orange-900 shadow-sm'
+                            : 'cursor-pointer border-gray-200 hover:border-gray-300 text-gray-700'
                       }`}>
                         <input
                           type="radio"
                           name="deliveryMode"
                           value="bureau"
+                          disabled={!hasStopDeskSupport}
                           checked={deliveryMode === 'bureau'}
-                          onChange={() => setDeliveryMode('bureau')}
+                          onChange={() => {
+                            if (hasStopDeskSupport) setDeliveryMode('bureau');
+                          }}
                           className="sr-only"
                         />
                         <Building2 size={22} className={`mb-1.5 ${deliveryMode === 'bureau' ? 'text-orange-600' : 'text-gray-400'}`} />
                         <span className="font-bold text-sm">En point relais</span>
-                        <span className="text-[11px] text-gray-500 mt-0.5">Retrait en bureau de livraison</span>
+                        <span className="text-[11px] text-gray-500 mt-0.5 text-center">
+                          {hasStopDeskSupport ? 'Retrait en bureau de livraison' : 'Indisponible pour cette wilaya'}
+                        </span>
                       </label>
                     </div>
                   </div>
@@ -1399,32 +1497,54 @@ export default function Checkout() {
                       {!formData.wilaya ? (
                         <p className="text-xs text-orange-700">Veuillez d'abord sélectionner une wilaya ci-dessus.</p>
                       ) : filteredOffices.length === 0 ? (
-                        <p className="text-xs text-gray-500">Aucun point relais disponible dans cette commune. Choisissez la livraison à domicile ou une commune voisine.</p>
+                        <div className="space-y-2.5">
+                          <p className="text-xs text-gray-600">
+                            Aucun point relais n'est disponible dans cette wilaya pour le moment.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeliveryMode('domicile');
+                              setOfficeId('');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition-colors"
+                          >
+                            <Truck size={14} />
+                            <span>Passer à la livraison à domicile</span>
+                          </button>
+                        </div>
                       ) : (
-                        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                          {filteredOffices.map(office => (
-                            <label
-                              key={office.id}
-                              className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
-                                String(officeId) === String(office.id)
-                                  ? 'border-orange-500 bg-white ring-2 ring-orange-200'
-                                  : 'border-gray-200 bg-white hover:border-gray-300'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="selectedOffice"
-                                value={office.id}
-                                checked={String(officeId) === String(office.id)}
-                                onChange={(e) => setOfficeId(e.target.value)}
-                                className="mt-1 w-4 h-4 text-orange-600 focus:ring-orange-500"
-                              />
-                              <div className="text-xs">
-                                <div className="font-bold text-gray-900">{office.name}</div>
-                                <div className="text-gray-600 mt-0.5">{office.address} ({office.commune})</div>
-                              </div>
-                            </label>
-                          ))}
+                        <div className="space-y-2">
+                          {isUsingWilayaFallbackOffices && (
+                            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                              Aucun bureau dans votre commune exacte. Voici les points relais disponibles dans votre wilaya :
+                            </p>
+                          )}
+                          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                            {filteredOffices.map(office => (
+                              <label
+                                key={office.id}
+                                className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+                                  String(officeId) === String(office.id)
+                                    ? 'border-orange-500 bg-white ring-2 ring-orange-200'
+                                    : 'border-gray-200 bg-white hover:border-gray-300'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="selectedOffice"
+                                  value={office.id}
+                                  checked={String(officeId) === String(office.id)}
+                                  onChange={(e) => setOfficeId(e.target.value)}
+                                  className="mt-1 w-4 h-4 text-orange-600 focus:ring-orange-500"
+                                />
+                                <div className="text-xs">
+                                  <div className="font-bold text-gray-900">{office.name}</div>
+                                  <div className="text-gray-600 mt-0.5">{office.address} ({office.commune})</div>
+                                </div>
+                              </label>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>

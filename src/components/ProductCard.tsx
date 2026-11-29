@@ -8,6 +8,8 @@ import { formatPrice } from '../utils/formatPrice';
 import { isPromoActive } from '../utils/promo';
 import { getResizedImageUrl } from '../lib/utils';
 import { AuthRequiredModal } from './AuthRequiredModal';
+import toast from 'react-hot-toast';
+import { saveDirectBuyItem } from '../lib/pendingOrderAction';
 
 interface Product {
   id: number;
@@ -36,15 +38,23 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
   
   const { user } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authIntent, setAuthIntent] = useState<'cart' | 'checkout'>('cart');
   const isFavorite = useWishlistStore((state) => state.isFavorite(product.id));
   const toggleFavorite = useWishlistStore((state) => state.toggleFavorite);
 
-  let hasVariations = false;
-  if (typeof product.variations === 'string' && product.variations.length > 5) {
-     hasVariations = true;
-  } else if (Array.isArray(product.variations) && product.variations.length > 0) {
-     hasVariations = true;
-  }
+  const parsedVariations = (() => {
+    let raw = product.variations;
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        return [];
+      }
+    }
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '');
+  })();
+  const hasVariations = parsedVariations.length > 0;
 
   return (
     <div className="bg-white rounded-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] hover:shadow-xl transition-all duration-300 overflow-hidden group flex flex-col h-full relative border border-gray-100/80">
@@ -88,7 +98,13 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              if (!user) {
+                setAuthIntent('cart');
+                setShowAuthModal(true);
+                return;
+              }
               addItem(product as any, 1);
+              toast.success(`"${product.name}" ajouté au panier !`);
             }}
             className="absolute top-11 right-2 bg-white/90 hover:bg-orange-500 text-orange-500 hover:text-white p-2 rounded-full shadow-md z-10 transition-colors duration-200 active:scale-90"
             title="Ajouter au panier"
@@ -181,10 +197,13 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
                 onClick={(e) => {
                   e.preventDefault();
                   if (!user) {
+                    setAuthIntent('checkout');
                     setShowAuthModal(true);
                     return;
                   }
-                  navigate('/checkout', { state: { directBuyItem: { ...product, quantity: 1 } } });
+                  const directBuyItem = { ...product, quantity: 1 };
+                  saveDirectBuyItem(directBuyItem);
+                  navigate('/checkout', { state: { directBuyItem } });
                 }}
                 className="w-[85%] sm:w-full mx-auto bg-orange-500 text-white py-1.5 sm:py-2.5 rounded-lg text-[11px] sm:text-sm font-bold shadow hover:shadow-lg hover:bg-orange-600 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center tracking-wide cursor-pointer"
               >
@@ -201,11 +220,17 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
         product={{
           id: product.id,
           name: product.name,
+          slug: product.slug,
           price: product.price,
           promo_price: product.promo_price,
+          promo_price_start_date: product.promo_price_start_date,
+          promo_price_end_date: product.promo_price_end_date,
+          stock: product.stock,
+          variations: parsedVariations,
           image: product.image
         }}
         quantity={1}
+        intent={authIntent}
       />
     </div>
   );

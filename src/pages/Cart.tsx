@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { formatPrice, getProductEffectivePrice, isPromoActive, calculateDiscountPercentage } from '../utils/formatPrice';
 import SEO from '../components/SEO';
+import { clearDirectBuyItem } from '../lib/pendingOrderAction';
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -721,6 +722,7 @@ export default function Cart() {
             
             <button 
               onClick={() => {
+                clearDirectBuyItem();
                 if (!user) {
                   toast('Veuillez vous connecter ou créer votre compte pour continuer.', { icon: '🔒' });
                   navigate('/account/login', { state: { from: { pathname: '/checkout' } } });

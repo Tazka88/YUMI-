@@ -14,6 +14,7 @@ import { buildProductSchema, buildBreadcrumbSchema, smartTruncate } from '../lib
 import { fetchWithCache } from '../lib/utils';
 import { sendCapiEvent, generateEventId } from '../lib/capi';
 import { AuthRequiredModal } from '../components/AuthRequiredModal';
+import { saveDirectBuyItem } from '../lib/pendingOrderAction';
 
 const COLOR_MAP: Record<string, string> = {
   'noir': '#000000',
@@ -366,6 +367,19 @@ export default function Product() {
     );
   }
 
+  const validVariations = Array.isArray(product.variations)
+    ? product.variations.filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '')
+    : [];
+
+  const getVariationStock = (variation: any): number => {
+    if (!variation) return Number(product.stock) || 0;
+    const raw = variation.stock;
+    if (raw !== undefined && raw !== null && String(raw).trim() !== '' && !isNaN(Number(raw))) {
+      return Number(raw);
+    }
+    return Number(product.stock) || 0;
+  };
+
   const isPromo = (() => {
     if (product.promo_price === null) return false;
     const now = new Date();
@@ -379,7 +393,7 @@ export default function Product() {
   const hasVariationPrice = !!selectedVariation?.price;
 
   const handleAddToCart = () => {
-    if (product.variations && product.variations.length > 0 && !selectedVariation) {
+    if (validVariations.length > 0 && !selectedVariation) {
       toast.error("Veuillez sélectionner une option disponible (couleur, taille...) avant de continuer.");
       setShowOptionsHighlight(true);
       setTimeout(() => setShowOptionsHighlight(false), 3000);
@@ -394,6 +408,7 @@ export default function Product() {
     }
 
     addItem(product, quantity, selectedVariation);
+    toast.success(`"${product.name}" ajouté au panier !`);
     
     // Use price from variation if available
     const activePrice = selectedVariation?.price || currentPrice;
@@ -450,14 +465,21 @@ export default function Product() {
   };
 
   const handleBuyNow = () => {
-    if (product.variations && product.variations.length > 0 && !selectedVariation) {
+    if (validVariations.length > 0 && !selectedVariation) {
       toast.error("Veuillez sélectionner une option disponible (couleur, taille...) avant de commander.");
       setShowOptionsHighlight(true);
       setTimeout(() => setShowOptionsHighlight(false), 3000);
       optionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    navigate('/checkout', { state: { directBuyItem: { ...product, quantity, selectedVariation, cartItemId: `${product.id}` + (selectedVariation ? `-${selectedVariation.id}` : '') } } });
+    const directBuyItem = {
+      ...product,
+      quantity,
+      selectedVariation,
+      cartItemId: `${product.id}` + (selectedVariation ? `-${selectedVariation.id}` : '')
+    };
+    saveDirectBuyItem(directBuyItem);
+    navigate('/checkout', { state: { directBuyItem } });
   };
 
   const whatsappNumber = (() => {
@@ -899,7 +921,7 @@ export default function Product() {
               </div>
 
               {/* Options / Variations (Couleur, Taille...) */}
-              {product.variations && product.variations.length > 0 && (
+              {validVariations.length > 0 && (
                 <div 
                   className={`mb-6 p-3.5 rounded-2xl border-2 transition-all duration-300 ${showOptionsHighlight ? 'border-red-500 bg-red-50/50 shadow-md ring-4 ring-red-500/20' : 'border-gray-100 bg-gray-50/40'}`}
                   ref={optionsRef}
@@ -909,16 +931,18 @@ export default function Product() {
                     {showOptionsHighlight && <span className="text-xs text-red-600 font-bold">Veuillez choisir une option</span>}
                   </h4>
                   <div className="flex flex-wrap gap-2.5">
-                    {product.variations.map((variation: any, idx: number) => {
-                      const isSelected = selectedVariation?.id === variation.id;
+                    {validVariations.map((variation: any, idx: number) => {
+                      const isSelected = selectedVariation?.id === variation.id && selectedVariation?.value === variation.value;
+                      const varStock = getVariationStock(variation);
                       const isColorAttribute = variation.attribute?.toLowerCase().includes('couleur') || variation.attribute?.toLowerCase().includes('color');
-                      const colorHex = isColorAttribute ? (COLOR_MAP[variation.value.toLowerCase().trim()] || variation.value) : null;
+                      const colorHex = isColorAttribute ? (COLOR_MAP[String(variation.value).toLowerCase().trim()] || variation.value) : null;
                       
                       return (
                         <button
                           key={variation.id || idx}
                           type="button"
                           onClick={() => {
+                            if (varStock <= 0) return;
                             setSelectedVariation(variation);
                             setShowOptionsHighlight(false);
                             if (variation.image) {
@@ -933,18 +957,20 @@ export default function Product() {
                               ? 'border-[#FF6B00] bg-orange-50 text-orange-950 ring-2 ring-[#FF6B00]/30 shadow-xs font-bold' 
                               : 'border-gray-200 bg-white hover:border-gray-300 text-gray-700 hover:bg-gray-50'
                             }
-                            ${variation.stock === 0 ? 'opacity-40 cursor-not-allowed bg-gray-100' : ''}
+                            ${varStock <= 0 ? 'opacity-40 cursor-not-allowed bg-gray-100' : ''}
                           `}
-                          disabled={variation.stock === 0}
+                          disabled={varStock <= 0}
                         >
                           {isColorAttribute && colorHex && (
                             <span 
-                              className={`w-5 h-5 rounded-full border shadow-inner shrink-0 ${colorHex.toLowerCase() === '#ffffff' ? 'border-gray-300' : 'border-black/20'}`}
+                              className={`w-5 h-5 rounded-full border shadow-inner shrink-0 ${String(colorHex).toLowerCase() === '#ffffff' ? 'border-gray-300' : 'border-black/20'}`}
                               style={{ backgroundColor: colorHex }}
                             ></span>
                           )}
                           <div className="flex flex-col text-left">
-                            <span className="text-[10px] uppercase text-gray-500 font-medium leading-none mb-0.5">{variation.attribute}</span>
+                            {variation.attribute && (
+                              <span className="text-[10px] uppercase text-gray-500 font-medium leading-none mb-0.5">{variation.attribute}</span>
+                            )}
                             <span className="font-extrabold leading-tight">{variation.value}</span>
                           </div>
                           {variation.price ? (
@@ -962,7 +988,7 @@ export default function Product() {
 
             {/* 9, 10. Sélecteur de quantité & Boutons d'achat principaux */}
             {(() => {
-              const maxAvailable = selectedVariation && typeof selectedVariation.stock === 'number' ? selectedVariation.stock : product.stock;
+              const maxAvailable = selectedVariation ? getVariationStock(selectedVariation) : (Number(product.stock) || 0);
               return (
                 <div className="mt-4 pt-4 border-t border-gray-100 space-y-4">
                   {/* Quantity Row */}
@@ -1420,7 +1446,7 @@ export default function Product() {
 
       {/* 4. EXPÉRIENCE MOBILE : STICKY MOBILE BOTTOM BAR */}
       {(() => {
-        const maxAvailable = selectedVariation && typeof selectedVariation.stock === 'number' ? selectedVariation.stock : product.stock;
+        const maxAvailable = selectedVariation ? getVariationStock(selectedVariation) : (Number(product.stock) || 0);
         return (
           <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-200/90 px-3.5 py-2.5 z-50 md:hidden flex items-center justify-between gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1482,12 +1508,20 @@ export default function Product() {
         product={product ? {
           id: product.id,
           name: product.name,
+          slug: product.slug,
           price: product.price,
           promo_price: product.promo_price,
-          image: product.image || (product.images && product.images[0]) || ''
+          promo_price_start_date: product.promo_price_start_date,
+          promo_price_end_date: product.promo_price_end_date,
+          stock: product.stock,
+          category_id: product.category_id,
+          category_name: product.category_name,
+          variations: validVariations,
+          image: product.image || (product.images && product.images[0]?.image) || ''
         } : undefined}
         quantity={quantity}
         selectedVariation={selectedVariation}
+        intent="cart"
       />
       {/* Bouton flottant WhatsApp : Poser une question */}
       <a

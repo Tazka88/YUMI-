@@ -1546,7 +1546,15 @@ router.get('/products', async (req, res) => {
       try {
         p.variations = typeof p.variations === 'string' ? JSON.parse(p.variations) : (p.variations || []);
         if (Array.isArray(p.variations)) {
-          p.variations.forEach((v) => { if (v && v.stock !== undefined) { v.stock = Number(v.stock) || 0; } });
+          const parentStock = Number(p.stock) || 0;
+          p.variations = p.variations
+            .filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '')
+            .map((v: any) => {
+              const hasExplicit = v.stock !== undefined && v.stock !== null && String(v.stock).trim() !== '' && !isNaN(Number(v.stock));
+              return { ...v, attribute: v.attribute || '', stock: hasExplicit ? Number(v.stock) : parentStock };
+            });
+        } else {
+          p.variations = [];
         }
       } catch (e) {
         p.variations = [];
@@ -1619,10 +1627,15 @@ router.get('/products/:slug', async (req, res) => {
     try {
       product.variations = typeof product.variations === 'string' ? JSON.parse(product.variations) : (product.variations || []);
       if (Array.isArray(product.variations)) {
-        product.variations.forEach((v) => { if (v && v.stock !== undefined) { v.stock = Number(v.stock) || 0; } });
-      }
-      if (Array.isArray(product.variations)) {
-        product.variations.forEach((v: any) => { if (v && v.stock !== undefined) v.stock = Number(v.stock) || 0; });
+        const parentStock = Number(product.stock) || 0;
+        product.variations = product.variations
+          .filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '')
+          .map((v: any) => {
+            const hasExplicit = v.stock !== undefined && v.stock !== null && String(v.stock).trim() !== '' && !isNaN(Number(v.stock));
+            return { ...v, attribute: v.attribute || '', stock: hasExplicit ? Number(v.stock) : parentStock };
+          });
+      } else {
+        product.variations = [];
       }
     } catch (e) {
       product.variations = [];
@@ -1906,6 +1919,13 @@ router.post('/orders', orderLimiter, async (req, res) => {
     }
   }
 
+  if (!customer_name || typeof customer_name !== 'string' || !customer_name.trim()) {
+    return res.status(400).json({ error: 'Veuillez renseigner votre nom complet' });
+  }
+  if (!customer_phone || typeof customer_phone !== 'string' || !customer_phone.trim()) {
+    return res.status(400).json({ error: 'Veuillez renseigner un numéro de téléphone valide' });
+  }
+
   try {
     let calculatedTotal = 0;
     let itemCount = 0;
@@ -1924,6 +1944,9 @@ router.post('/orders', orderLimiter, async (req, res) => {
       } else if (Array.isArray(product.variations)) {
         parsedVariations = product.variations;
       }
+      parsedVariations = Array.isArray(parsedVariations)
+        ? parsedVariations.filter((v: any) => v && v.value !== undefined && v.value !== null && String(v.value).trim() !== '')
+        : [];
       
       let isPromoValid = (() => {
         if (!product.promo_price) return false;
@@ -1932,38 +1955,50 @@ router.post('/orders', orderLimiter, async (req, res) => {
         if (product.promo_price_end_date && new Date(product.promo_price_end_date) < now) return false;
         return true;
       })();
-      let actualPrice = isPromoValid ? product.promo_price : product.price;
+      let actualPrice = isPromoValid ? Number(product.promo_price) : Number(product.price);
       
-      // Calculate active variation price if selected
+      // Calculate active variation price & stock if selected
+      let matchedVariation: any = null;
       if (item.variation && parsedVariations.length > 0) {
-         const matchingVariation = parsedVariations.find((v: any) => `${v.attribute} : ${v.value}` === item.variation);
-         if (matchingVariation) {
-            if (matchingVariation.price) {
-               actualPrice = Number(matchingVariation.price);
+        const matchingVariation = parsedVariations.find((v: any) => `${v.attribute || ''} : ${v.value}` === item.variation);
+        if (matchingVariation) {
+          matchedVariation = matchingVariation;
+          if (matchingVariation.price && !isNaN(Number(matchingVariation.price)) && Number(matchingVariation.price) > 0) {
+            actualPrice = Number(matchingVariation.price);
+          }
+          const hasExplicitVarStock = matchingVariation.stock !== undefined && matchingVariation.stock !== null && String(matchingVariation.stock).trim() !== '' && !isNaN(Number(matchingVariation.stock));
+          const effectiveStock = hasExplicitVarStock ? Number(matchingVariation.stock) : Number(product.stock);
+          if (!isNaN(effectiveStock) && effectiveStock < quantity) {
+            if (effectiveStock <= 0) {
+              throw new Error(`La variation ${item.variation} est en rupture de stock`);
+            } else {
+              throw new Error(`Stock insuffisant pour la variation ${item.variation} (reste ${effectiveStock})`);
             }
-            const vStock = Number(matchingVariation.stock);
-            if (!isNaN(vStock) && vStock < quantity) {
-                if (vStock === 0) {
-                   throw new Error(`La variation ${item.variation} est en rupture de stock`);
-                } else {
-                   throw new Error(`Stock insuffisant pour la variation ${item.variation} (reste ${vStock})`);
-                }
-            }
-         }
-      } else {
+          }
+        } else {
           const pStock = Number(product.stock);
           if (!isNaN(pStock) && pStock < quantity) {
-              if (pStock === 0) {
-                  throw new Error('Ce produit est en rupture de stock');
-              } else {
-                  throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
-              }
+            if (pStock <= 0) {
+              throw new Error('Ce produit est en rupture de stock');
+            } else {
+              throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
+            }
           }
+        }
+      } else {
+        const pStock = Number(product.stock);
+        if (!isNaN(pStock) && pStock < quantity) {
+          if (pStock <= 0) {
+            throw new Error('Ce produit est en rupture de stock');
+          } else {
+            throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
+          }
+        }
       }
       
       itemCount += quantity;
       calculatedTotal += actualPrice * quantity;
-      validatedItems.push({ ...item, price: actualPrice, quantity, variation: item.variation || null });
+      validatedItems.push({ ...item, price: actualPrice, quantity, variation: matchedVariation ? item.variation : null });
     }
 
     // Apply free shipping rule: subtotal >= 25000 AND itemCount >= 3
@@ -2069,22 +2104,6 @@ router.post('/orders', orderLimiter, async (req, res) => {
         });
       }
 
-      // Convert associated cart if applicable
-      if (cart_session_id || customer_user_id) {
-        try {
-          await sql`
-            UPDATE carts 
-            SET status = 'converted', order_id = ${generatedOrderId}, updated_at = NOW() 
-            WHERE (
-              (${cart_session_id || ''}::text != '' AND session_id = ${cart_session_id || ''})
-              OR (${customer_user_id || null}::uuid IS NOT NULL AND user_id = ${customer_user_id || null})
-            ) AND status != 'converted'
-          `;
-        } catch (cartConvErr) {
-          console.error('Error marking cart converted:', cartConvErr);
-        }
-      }
-      
       // Persist customer email in subscribers table if provided
       if (customer_email) {
         await sql`
@@ -2098,44 +2117,61 @@ router.post('/orders', orderLimiter, async (req, res) => {
       }
       
       for (const item of validatedItems) {
-        if (item.variation) {
-          const result = await sql`
-            UPDATE products 
-            SET 
-              stock = stock - ${item.quantity}, 
-              sales_count = COALESCE(sales_count, 0) + ${item.quantity},
-              variations = (
-                SELECT jsonb_agg(
-                  CASE
-                    WHEN (v->>'attribute') || ' : ' || (v->>'value') = ${item.variation} THEN
-                      jsonb_set(
-                        v, 
-                        '{stock}', 
-                        to_jsonb(GREATEST(COALESCE((v->>'stock')::numeric, 0) - ${item.quantity}, 0))
-                      )
-                    ELSE v
-                  END
-                )
-                FROM jsonb_array_elements(
-                  CASE 
-                    WHEN jsonb_typeof(variations) = 'string' THEN (variations#>>'{}')::jsonb
-                    WHEN jsonb_typeof(variations) = 'array' THEN variations
-                    ELSE '[]'::jsonb
-                  END
-                ) as v
-              )
-            WHERE id = ${item.product_id} AND stock >= ${item.quantity}
-          `;
-          if (result.count === 0) {
-            throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
+        const [lockedProd] = await sql`SELECT stock, variations FROM products WHERE id = ${item.product_id} FOR UPDATE`;
+        if (!lockedProd) {
+          throw new Error(`Produit introuvable: ${item.product_id}`);
+        }
+
+        const currentProductStock = Number(lockedProd.stock) || 0;
+        let lockedVariations: any[] = [];
+        if (typeof lockedProd.variations === 'string') {
+          try { lockedVariations = JSON.parse(lockedProd.variations); } catch {}
+        } else if (Array.isArray(lockedProd.variations)) {
+          lockedVariations = lockedProd.variations;
+        }
+        if (!Array.isArray(lockedVariations)) lockedVariations = [];
+
+        if (item.variation && lockedVariations.length > 0) {
+          const varIdx = lockedVariations.findIndex((v: any) => v && `${v.attribute || ''} : ${v.value}` === item.variation);
+          if (varIdx !== -1) {
+            const targetVar = lockedVariations[varIdx];
+            const hasExplicitVarStock = targetVar.stock !== undefined && targetVar.stock !== null && String(targetVar.stock).trim() !== '' && !isNaN(Number(targetVar.stock));
+            const availableVarStock = hasExplicitVarStock ? Number(targetVar.stock) : currentProductStock;
+
+            if (availableVarStock < item.quantity) {
+              throw new Error(`Stock insuffisant pour la variation ${item.variation}`);
+            }
+
+            if (hasExplicitVarStock) {
+              lockedVariations[varIdx] = {
+                ...targetVar,
+                stock: Math.max(availableVarStock - item.quantity, 0),
+              };
+            }
+
+            const newProductStock = Math.max(currentProductStock - item.quantity, 0);
+            await sql`
+              UPDATE products
+              SET stock = ${newProductStock},
+                  sales_count = COALESCE(sales_count, 0) + ${item.quantity},
+                  variations = ${sql.json(lockedVariations)}
+              WHERE id = ${item.product_id}
+            `;
+          } else {
+            if (currentProductStock < item.quantity) {
+              throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
+            }
+            await sql`
+              UPDATE products SET stock = stock - ${item.quantity}, sales_count = COALESCE(sales_count, 0) + ${item.quantity} WHERE id = ${item.product_id}
+            `;
           }
         } else {
-          const result = await sql`
-            UPDATE products SET stock = stock - ${item.quantity}, sales_count = COALESCE(sales_count, 0) + ${item.quantity} WHERE id = ${item.product_id} AND stock >= ${item.quantity}
-          `;
-          if (result.count === 0) {
+          if (currentProductStock < item.quantity) {
             throw new Error(`Stock insuffisant pour le produit ID: ${item.product_id}`);
           }
+          await sql`
+            UPDATE products SET stock = stock - ${item.quantity}, sales_count = COALESCE(sales_count, 0) + ${item.quantity} WHERE id = ${item.product_id}
+          `;
         }
         await sql`
           INSERT INTO order_items (order_id, product_id, quantity, price, variation)
@@ -2144,6 +2180,26 @@ router.post('/orders', orderLimiter, async (req, res) => {
       }
       return { id: order.id, order_id: generatedOrderId };
     });
+
+    // Convert associated cart outside order transaction so cart lookup issues never abort order creation
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const validCartUserId = typeof (authenticatedCustomer?.id || customer_user_id) === 'string' && uuidRegex.test(String(authenticatedCustomer?.id || customer_user_id))
+      ? String(authenticatedCustomer?.id || customer_user_id)
+      : null;
+    if (cart_session_id || validCartUserId) {
+      try {
+        await sql`
+          UPDATE carts 
+          SET status = 'converted', order_id = ${orderData.order_id}, updated_at = NOW() 
+          WHERE (
+            (${typeof cart_session_id === 'string' && cart_session_id.trim() ? cart_session_id.trim() : ''}::text != '' AND session_id = ${typeof cart_session_id === 'string' ? cart_session_id.trim() : ''})
+            OR (${validCartUserId}::uuid IS NOT NULL AND user_id = ${validCartUserId}::uuid)
+          ) AND status != 'converted'
+        `;
+      } catch (cartConvErr) {
+        console.error('Error marking cart converted:', cartConvErr);
+      }
+    }
 
     // Invalidation immédiate du cache si un produit commandé passe en rupture de stock
     for (const item of validatedItems) {

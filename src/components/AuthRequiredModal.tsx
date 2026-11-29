@@ -3,20 +3,16 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { X, Lock, UserPlus, LogIn, CheckCircle2, ShieldCheck, Truck, Gift } from 'lucide-react';
 import { getSupabase } from '../lib/supabase';
 import { toast } from 'react-hot-toast';
-import { formatPrice } from '../utils/formatPrice';
+import { formatPrice, getProductEffectivePrice, isPromoActive } from '../utils/formatPrice';
+import { savePendingOrderItem } from '../lib/pendingOrderAction';
 
 interface AuthRequiredModalProps {
   isOpen: boolean;
   onClose: () => void;
-  product?: {
-    id: number;
-    name: string;
-    price: number;
-    promo_price?: number | null;
-    image?: string;
-  };
+  product?: any;
   quantity?: number;
   selectedVariation?: any;
+  intent?: 'cart' | 'checkout';
   customTitle?: string;
   customSubtitle?: string;
 }
@@ -27,6 +23,7 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
   product,
   quantity = 1,
   selectedVariation,
+  intent = 'cart',
   customTitle,
   customSubtitle,
 }) => {
@@ -36,31 +33,29 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
 
   if (!isOpen) return null;
 
+  const targetRedirect = intent === 'checkout' ? '/checkout' : `${location.pathname}${location.search || ''}`;
+
   const savePendingItem = () => {
     if (product) {
-      try {
-        sessionStorage.setItem('zorando_pending_cart_item', JSON.stringify({
-          product,
-          quantity,
-          selectedVariation,
-          timestamp: Date.now()
-        }));
-      } catch (e) {
-        console.error('Failed to save pending cart item:', e);
-      }
+      savePendingOrderItem({
+        product,
+        quantity,
+        selectedVariation,
+        intent,
+      });
     }
   };
 
   const handleGoToRegister = () => {
     savePendingItem();
     onClose();
-    navigate('/account/register', { state: { from: { pathname: location.pathname } } });
+    navigate('/account/register', { state: { from: { pathname: targetRedirect } } });
   };
 
   const handleGoToLogin = () => {
     savePendingItem();
     onClose();
-    navigate('/account/login', { state: { from: { pathname: location.pathname } } });
+    navigate('/account/login', { state: { from: { pathname: targetRedirect } } });
   };
 
   const handleGoogleLogin = async () => {
@@ -70,11 +65,11 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
     }
     savePendingItem();
     try {
-      const redirectUrl = `${window.location.origin}${location.pathname}`;
+      localStorage.setItem('zorando_auth_redirect', targetRedirect);
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: redirectUrl
+          redirectTo: `${window.location.origin}/auth/callback`
         }
       });
       if (error) throw error;
@@ -84,9 +79,9 @@ export const AuthRequiredModal: React.FC<AuthRequiredModalProps> = ({
     }
   };
 
-  const effectivePrice = product?.promo_price && product.promo_price > 0 && product.promo_price < product.price
-    ? product.promo_price
-    : product?.price;
+  const effectivePrice = product
+    ? (selectedVariation?.price ? Number(selectedVariation.price) : getProductEffectivePrice(product))
+    : undefined;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">

@@ -7,6 +7,7 @@ import { useCommunesStore } from '../../store/useCommunesStore';
 import { fetchWithCache } from '../../lib/utils';
 import SEO from '../../components/SEO';
 import { useCartStore } from '../../store/cartStore';
+import { consumePendingOrderItem, peekPendingOrderItem, saveDirectBuyItem } from '../../lib/pendingOrderAction';
 
 interface Wilaya {
   number: string;
@@ -31,6 +32,7 @@ export default function Register() {
   const navigate = useNavigate();
   const location = useLocation();
   const supabase = getSupabase();
+  const from = (location.state as any)?.from?.pathname || (location.state as any)?.from || '/account/dashboard';
 
   useEffect(() => {
     fetchCommunes();
@@ -53,10 +55,13 @@ export default function Register() {
       return;
     }
     try {
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const pending = peekPendingOrderItem();
+      const target = pending?.intent === 'checkout' ? '/checkout' : from;
+      localStorage.setItem('zorando_auth_redirect', target);
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/account/dashboard`
+          redirectTo: `${window.location.origin}/auth/callback`
         }
       });
       
@@ -106,22 +111,25 @@ export default function Register() {
         console.warn('Auto sign-in warning:', signInError);
       }
 
-      // Restore pending cart item if user registered after trying to add an item
-      try {
-        const pendingStr = sessionStorage.getItem('zorando_pending_cart_item');
-        if (pendingStr) {
-          const pending = JSON.parse(pendingStr);
-          if (pending && pending.product) {
-            useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
-            sessionStorage.removeItem('zorando_pending_cart_item');
-            toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
-          }
+      let destination = from;
+      const pending = consumePendingOrderItem();
+      if (pending && pending.product) {
+        if (pending.intent === 'checkout') {
+          saveDirectBuyItem({
+            ...pending.product,
+            quantity: pending.quantity || 1,
+            selectedVariation: pending.selectedVariation,
+            cartItemId: `${pending.product.id}` + (pending.selectedVariation ? `-${pending.selectedVariation.id}` : '')
+          });
+          destination = '/checkout';
+        } else {
+          useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
+          toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
         }
-      } catch (err) {}
+      }
 
       toast.success('Compte créé avec succès ! Bienvenue chez Zorando.');
-      const from = (location.state as any)?.from?.pathname || (location.state as any)?.from || '/account/dashboard';
-      navigate(from, { replace: true });
+      navigate(destination, { replace: true });
     } catch (error: any) {
       console.error("Registration error:", error);
       toast.error(error.message || 'Une erreur est survenue lors de l\'inscription.');
@@ -330,7 +338,7 @@ export default function Register() {
         <div className="text-center mt-6">
           <p className="text-sm text-gray-600">
             Déjà client ?{' '}
-            <Link to="/account/login" className="font-bold text-orange-600 hover:underline">
+            <Link to="/account/login" state={location.state} className="font-bold text-orange-600 hover:underline">
               Se connecter
             </Link>
           </p>

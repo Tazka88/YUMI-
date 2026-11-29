@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { toast } from 'react-hot-toast';
 import { getSupabase } from './supabase';
+import { consumePendingOrderItem, saveDirectBuyItem } from './pendingOrderAction';
+import { useCartStore } from '../store/cartStore';
 
 interface AuthContextType {
   user: any | null;
@@ -27,6 +30,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const supabase = getSupabase();
+
+  const restorePendingIfOutsideAuthRoutes = () => {
+    if (typeof window === 'undefined') return;
+    const p = window.location.pathname;
+    if (p.startsWith('/auth/callback') || p.startsWith('/account/login') || p.startsWith('/account/register')) {
+      return;
+    }
+    const pending = consumePendingOrderItem();
+    if (pending && pending.product) {
+      if (pending.intent === 'checkout') {
+        saveDirectBuyItem({
+          ...pending.product,
+          quantity: pending.quantity || 1,
+          selectedVariation: pending.selectedVariation,
+          cartItemId: `${pending.product.id}` + (pending.selectedVariation ? `-${pending.selectedVariation.id}` : '')
+        });
+      } else {
+        useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
+        toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
+      }
+    }
+  };
 
   const fetchProfile = async (userId: string) => {
     if (!supabase) return null;
@@ -74,6 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (session) {
         setUser(session.user);
+        restorePendingIfOutsideAuthRoutes();
         fetchProfile(session.user.id).then(profileData => {
           setProfile(profileData);
           setIsAdmin(profileData?.role === 'admin');
@@ -91,6 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (session) {
         setUser(session.user);
         setLoading(false);
+        restorePendingIfOutsideAuthRoutes();
         // Fetch profile without blocking UI
         fetchProfile(session.user.id).then(profileData => {
           setProfile(profileData);

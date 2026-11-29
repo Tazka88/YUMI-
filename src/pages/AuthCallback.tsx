@@ -1,6 +1,9 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import { getSupabase } from '../lib/supabase';
+import { useCartStore } from '../store/cartStore';
+import { consumePendingOrderItem, saveDirectBuyItem, getDirectBuyItem } from '../lib/pendingOrderAction';
 
 export default function AuthCallback() {
   const navigate = useNavigate();
@@ -9,24 +12,50 @@ export default function AuthCallback() {
   useEffect(() => {
     if (!supabase) return;
 
+    const finalizeAndRedirect = (savedRedirect: string | null) => {
+      let redirectTarget = savedRedirect || '/account/dashboard';
+      const pending = consumePendingOrderItem();
+      if (pending && pending.product) {
+        if (pending.intent === 'checkout') {
+          const directItem = {
+            ...pending.product,
+            quantity: pending.quantity || 1,
+            selectedVariation: pending.selectedVariation,
+            cartItemId: `${pending.product.id}` + (pending.selectedVariation ? `-${pending.selectedVariation.id}` : '')
+          };
+          saveDirectBuyItem(directItem);
+          redirectTarget = '/checkout';
+        } else {
+          useCartStore.getState().addItem(pending.product, pending.quantity || 1, pending.selectedVariation);
+          toast.success(`"${pending.product.name}" a été ajouté à votre panier !`);
+        }
+      } else if (!savedRedirect && getDirectBuyItem()) {
+        redirectTarget = '/checkout';
+      }
+      localStorage.removeItem('zorando_auth_redirect');
+      navigate(redirectTarget, { replace: true });
+    };
+
     const handleCallback = async () => {
       const savedRedirect = localStorage.getItem('zorando_auth_redirect');
-      const redirectTarget = savedRedirect || '/account/dashboard';
       const { data, error } = await supabase.auth.getSession();
       if (error) {
         console.error('Error in auth callback:', error);
         localStorage.removeItem('zorando_auth_redirect');
-        navigate(savedRedirect || '/account/login');
+        navigate(savedRedirect || '/account/login', { replace: true });
       } else if (data.session) {
-        localStorage.removeItem('zorando_auth_redirect');
-        navigate(redirectTarget);
+        finalizeAndRedirect(savedRedirect);
       } else {
-        // Fallback if no session found yet
-        console.log('No session found in callback, waiting...');
-        setTimeout(() => {
-          localStorage.removeItem('zorando_auth_redirect');
-          navigate(redirectTarget);
-        }, 1500);
+        // Fallback if session is still hydrating from URL hash/code
+        setTimeout(async () => {
+          const { data: retryData } = await supabase.auth.getSession();
+          if (retryData?.session) {
+            finalizeAndRedirect(savedRedirect);
+          } else {
+            localStorage.removeItem('zorando_auth_redirect');
+            navigate(savedRedirect || '/account/dashboard', { replace: true });
+          }
+        }, 1200);
       }
     };
 

@@ -1486,7 +1486,8 @@ router.get('/products', async (req, res) => {
   const offset = Math.max(0, (page - 1) * limit);
   
   try {
-    const idArray = ids ? ids.split(',').map(id => Number(id)).filter(id => !isNaN(id)) : [];
+    const idArray = ids ? ids.split(',').map(id => Number(id.trim())).filter(id => !isNaN(id) && id > 0) : [];
+    const effectiveLimit = req.query.limit ? limit : (idArray.length > 0 ? Math.max(limit, idArray.length) : limit);
     
     let searchCondition = sql`true`;
     if (search) {
@@ -1506,6 +1507,8 @@ router.get('/products', async (req, res) => {
       orderClause = sql`ORDER BY p.views_count DESC NULLS LAST, p.created_at DESC`;
     } else if (sort === 'random') {
       orderClause = sql`ORDER BY RANDOM()`;
+    } else if (idArray.length > 0) {
+      orderClause = sql`ORDER BY array_position(${idArray}, p.id) ASC NULLS LAST`;
     }
 
     const products = await sql`
@@ -1529,7 +1532,7 @@ router.get('/products', async (req, res) => {
         AND (${special_offers === 'true' ? true : null}::boolean IS NULL OR p.promo_price IS NOT NULL)
         AND (${idArray.length > 0 ? sql`p.id = ANY(${idArray})` : sql`true`})
       ${orderClause}
-      LIMIT ${limit} OFFSET ${offset}
+      LIMIT ${effectiveLimit} OFFSET ${offset}
     `;
     
     products.forEach(p => {
@@ -3570,13 +3573,20 @@ router.delete('/admin/promo-codes/:id', authenticate, async (req, res) => {
 
 router.get('/admin/products', authenticate, async (req, res) => {
   try {
-    const { search, page = '1', limit = '20', category_id, brand_id, max_price } = req.query;
+    const { search, page = '1', limit = '20', category_id, brand_id, max_price, ids } = req.query;
     const pageNum = parseInt(page as string) || 1;
-    const limitNum = parseInt(limit as string) || 20;
+    const idArray = typeof ids === 'string' && ids.trim()
+      ? ids.split(',').map(id => parseInt(id.trim(), 10)).filter(id => !isNaN(id) && id > 0)
+      : [];
+    const limitNum = req.query.limit ? (parseInt(limit as string) || 20) : (idArray.length > 0 ? Math.max(20, idArray.length) : 20);
     const offset = (pageNum - 1) * limitNum;
 
     let conditions = [];
     
+    if (idArray.length > 0) {
+      conditions.push(sql`p.id = ANY(${idArray})`);
+    }
+
     if (search) {
       const searchStr = typeof search === 'string' ? search : Array.isArray(search) ? String(search[0] || '') : '';
       const searchWords = searchStr.trim().split(/\s+/).filter(word => word.length > 0);
@@ -3606,6 +3616,10 @@ router.get('/admin/products', authenticate, async (req, res) => {
       ? sql`WHERE ${conditions.reduce((acc, curr, idx) => idx === 0 ? curr : sql`${acc} AND ${curr}`, sql``)}`
       : sql``;
 
+    const orderClause = idArray.length > 0
+      ? sql`ORDER BY array_position(${idArray}, p.id) ASC NULLS LAST`
+      : sql`ORDER BY p.id DESC`;
+
     const [totalCount] = await sql`
       SELECT COUNT(*) as count 
       FROM products p
@@ -3621,7 +3635,7 @@ router.get('/admin/products', authenticate, async (req, res) => {
       LEFT JOIN sub_sub_subcategories sss ON p.sub_sub_subcategory_id = sss.id
       LEFT JOIN brands b ON p.brand_id = b.id
       ${whereClause}
-      ORDER BY p.id DESC
+      ${orderClause}
       LIMIT ${limitNum} OFFSET ${offset}
     `;
     

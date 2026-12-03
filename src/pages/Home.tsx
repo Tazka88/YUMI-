@@ -10,7 +10,7 @@ import { buildOrganizationSchema, buildWebSiteSchema } from '../lib/schemaUtils'
 import { getCategoryWithEmoji, CategoryNameDisplay } from '../components/Layout';
 import HeroVideo, { HeroVideoConfig } from '../components/HeroVideo';
 import HeroPromoColumn from '../components/HeroPromoColumn';
-import { fetchWithCache } from '../lib/utils';
+import { fetchWithCache, invalidateFetchCache } from '../lib/utils';
 import AppDownloadBanner from '../components/AppDownloadBanner';
 import catTelephonieImg from '../assets/images/cat_telephonie_1793875329557.jpg';
 import catFashionImg from '../assets/images/cat_mode_fashion_1793875330679.jpg';
@@ -211,7 +211,19 @@ function AnimatedCounter({ target }: { target: number }) {
   return <span>+{target.toLocaleString('fr-FR')}</span>;
 }
 
-const FlashSalesHeader = ({ link }: { link?: string }) => {
+const FlashSalesHeader = ({
+  title,
+  subtitle,
+  badge,
+  ctaText,
+  link,
+}: {
+  title?: string;
+  subtitle?: string;
+  badge?: string;
+  ctaText?: string;
+  link?: string;
+}) => {
   const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
 
   useEffect(() => {
@@ -239,18 +251,24 @@ const FlashSalesHeader = ({ link }: { link?: string }) => {
   const formatNumber = (num: number) => num.toString().padStart(2, '0');
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between mb-4 mt-8 bg-gray-900 p-4 rounded-lg shadow-md">
+    <div className="flex flex-col sm:flex-row items-center justify-between mb-4 mt-8 bg-gray-900 p-4 rounded-xl shadow-md border border-gray-800 gap-3">
       {/* Left: Title */}
-      <div className="flex items-center mb-3 sm:mb-0 w-full sm:w-auto justify-center sm:justify-start">
+      <div className="flex flex-col items-center sm:items-start w-full sm:w-auto text-center sm:text-left">
+        {badge && (
+          <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400 mb-0.5">
+            {badge}
+          </span>
+        )}
         <h3 className="text-xl font-bold text-white flex items-center gap-2">
-          <span className="text-yellow-400 text-2xl">⚡</span> Ventes Flash
+          <span className="text-yellow-400 text-2xl">⚡</span> {title || 'Ventes Flash'}
         </h3>
+        {subtitle && <p className="text-xs text-gray-300 mt-0.5">{subtitle}</p>}
       </div>
 
       {/* Center: Countdown */}
-      <div className="flex items-center gap-2 mb-3 sm:mb-0">
+      <div className="flex items-center gap-2">
         <span className="text-gray-300 text-sm font-medium hidden md:inline mr-2">Se termine dans :</span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 tabular-nums">
           <div className="bg-red-600 text-white font-bold text-lg px-2.5 py-1 rounded shadow-sm min-w-[36px] text-center">{formatNumber(timeLeft.hours)}</div>
           <span className="text-white font-bold text-lg">:</span>
           <div className="bg-red-600 text-white font-bold text-lg px-2.5 py-1 rounded shadow-sm min-w-[36px] text-center">{formatNumber(timeLeft.minutes)}</div>
@@ -262,8 +280,8 @@ const FlashSalesHeader = ({ link }: { link?: string }) => {
       {/* Right: Link */}
       {link && (
         <div className="w-full sm:w-auto flex justify-center sm:justify-end">
-          <Link to={link} className="text-white hover:text-yellow-400 font-medium text-sm flex items-center transition-colors">
-            Voir plus <ChevronRight size={18} className="ml-1" />
+          <Link to={link} className="text-white hover:text-yellow-400 font-semibold text-sm flex items-center transition-colors whitespace-nowrap">
+            {ctaText || 'Voir plus'} <ChevronRight size={18} className="ml-1" />
           </Link>
         </div>
       )}
@@ -271,19 +289,62 @@ const FlashSalesHeader = ({ link }: { link?: string }) => {
   );
 };
 
-const SectionHeader = ({ title, link, children }: { title: string, link?: string, children?: React.ReactNode }) => (
-  <div className="flex items-center justify-between mb-4 mt-8 bg-white p-3.5 rounded-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] border border-gray-100 border-b-2 border-b-orange-500">
-    <div className="flex items-center">
-      <h3 className="text-lg font-bold text-gray-800">{title}</h3>
-      {children}
+const SectionHeader = ({
+  title,
+  subtitle,
+  badge,
+  ctaText,
+  accentStyle = 'default',
+  link,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  ctaText?: string;
+  accentStyle?: 'default' | 'dark' | 'warm';
+  link?: string;
+  children?: React.ReactNode;
+}) => {
+  const containerClass =
+    accentStyle === 'dark'
+      ? 'bg-slate-900 text-white border border-slate-800 shadow-md'
+      : accentStyle === 'warm'
+      ? 'bg-gradient-to-r from-orange-50 via-amber-50/50 to-white border border-orange-200/80 border-b-2 border-b-orange-500 shadow-[0_2px_10px_rgba(0,0,0,0.06)]'
+      : 'bg-white border border-gray-100 border-b-2 border-b-orange-500 shadow-[0_2px_10px_rgba(0,0,0,0.06)]';
+
+  const titleClass = accentStyle === 'dark' ? 'text-white' : 'text-gray-900';
+  const subtitleClass = accentStyle === 'dark' ? 'text-slate-300' : 'text-gray-500';
+  const badgeClass = accentStyle === 'dark' ? 'text-orange-400' : 'text-orange-600';
+  const linkClass =
+    accentStyle === 'dark'
+      ? 'text-amber-400 hover:text-amber-300'
+      : 'text-orange-500 hover:text-orange-600';
+
+  return (
+    <div className={`flex items-center justify-between gap-4 mb-4 mt-8 p-3.5 sm:px-4 rounded-xl ${containerClass}`}>
+      <div className="min-w-0">
+        {badge && (
+          <div className={`text-[11px] font-bold uppercase tracking-wider mb-0.5 ${badgeClass}`}>
+            {badge}
+          </div>
+        )}
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className={`text-base sm:text-lg font-bold truncate ${titleClass}`}>{title}</h3>
+          {children}
+        </div>
+        {subtitle && (
+          <p className={`text-xs sm:text-sm mt-0.5 line-clamp-1 ${subtitleClass}`}>{subtitle}</p>
+        )}
+      </div>
+      {link && (
+        <Link to={link} className={`text-xs sm:text-sm font-semibold hover:underline flex items-center shrink-0 whitespace-nowrap ${linkClass}`}>
+          {ctaText || 'Voir tout'} <ChevronRight size={16} />
+        </Link>
+      )}
     </div>
-    {link && (
-      <Link to={link} className="text-sm text-orange-500 hover:underline flex items-center">
-        Voir tout <ChevronRight size={16} />
-      </Link>
-    )}
-  </div>
-);
+  );
+};
 
 const getResizedImageUrl = (url: string | null, width: number) => {
   if (!url) return '';
@@ -591,52 +652,80 @@ export default function Home() {
       }
     };
 
-    fetchWithCache('/api/settings', { signal, priority: 'high' } as any).then(data => {
-      if ((data as any).active_theme) setActiveTheme((data as any).active_theme);
+    const loadSectionDynamicProducts = (sections: any[]) => {
+      sections
+        .filter((s: any) => ['custom', 'category', 'subcategory', 'brand'].includes(s.type) && s.isVisible)
+        .forEach((section: any) => {
+          const sectionLimit = Math.max(5, Math.min(30, Number(section.maxItems) || 12));
+          let url = '';
+          if (section.type === 'custom' && section.productIds?.length > 0) {
+            const customLimit = Math.max(sectionLimit, section.productIds.length);
+            url = `/api/products?ids=${section.productIds.join(',')}&limit=${customLimit}`;
+          } else if (section.type === 'category' && section.categoryId) {
+            url = `/api/products?category=${section.categoryId}&limit=${sectionLimit}`;
+          } else if (section.type === 'subcategory' && section.subcategoryId) {
+            url = `/api/products?subcategory=${section.subcategoryId}&limit=${sectionLimit}`;
+          } else if (section.type === 'brand' && section.brandId) {
+            url = `/api/products?brand=${section.brandId}&limit=${sectionLimit}`;
+          }
+          if (url) {
+            fetchDynamic(url)
+              .then(products => {
+                setCustomProducts(prev => ({ ...prev, [section.id]: Array.isArray(products) ? products : [] }));
+              })
+              .catch(err => {
+                handleFetchError(err);
+                setCustomProducts(prev => ({ ...prev, [section.id]: [] }));
+              });
+          }
+        });
+    };
+
+    const applySettingsData = (data: any) => {
+      if (!data || typeof data !== 'object') return;
+      if (data.active_theme) setActiveTheme(data.active_theme);
       setThemeImages(data);
-      if ((data as any).hero_video_config) {
+      if (data.hero_video_config) {
         try {
-          const cfg = typeof (data as any).hero_video_config === 'string'
-            ? JSON.parse((data as any).hero_video_config)
-            : (data as any).hero_video_config;
+          const cfg = typeof data.hero_video_config === 'string'
+            ? JSON.parse(data.hero_video_config)
+            : data.hero_video_config;
           setHeroVideoConfig(cfg);
         } catch (e) {
           console.warn('Could not parse hero_video_config:', e);
         }
       }
-      if ((data as any).home_sections) {
+      if (data.home_sections) {
         try {
-          const sections = JSON.parse((data as any).home_sections);
-          // If random section is missing from saved settings, add it
-          if (!sections.find((s: any) => s.type === 'random')) {
-            sections.push({ id: 'random', type: 'random', title: 'Découverte Aléatoire 🎲', isVisible: true });
+          const sections = JSON.parse(data.home_sections);
+          if (Array.isArray(sections)) {
+            if (!sections.find((s: any) => s.type === 'random')) {
+              sections.push({ id: 'random', type: 'random', title: 'Découverte Aléatoire 🎲', isVisible: true });
+            }
+            setHomeSections(sections);
+            loadSectionDynamicProducts(sections);
+
+            // If any default section requests more than 12 items, refresh that default list with requested limit
+            const maxDefaultLimit = sections
+              .filter((s: any) => s.isVisible && ['flash_sales', 'best_sellers', 'popular', 'new', 'random'].includes(s.type))
+              .reduce((max: number, s: any) => Math.max(max, Number(s.maxItems) || 10), 12);
+            if (maxDefaultLimit > 12) {
+              Promise.all([
+                fetchDynamic(`/api/products?sort=trending&limit=${maxDefaultLimit}`).then(d => { if (Array.isArray(d)) setPopularProducts(d); }),
+                fetchDynamic(`/api/products?sort=top_sales&limit=${maxDefaultLimit}`).then(d => { if (Array.isArray(d)) setBestSellers(d); }),
+                fetchDynamic(`/api/products?sort=newest&limit=${maxDefaultLimit}`).then(d => { if (Array.isArray(d)) setNewProducts(d); }),
+                fetchDynamic(`/api/products?sort=random&limit=${maxDefaultLimit}`).then(d => { if (Array.isArray(d)) setRandomProducts(d); }),
+                fetchDynamic(`/api/products?promo_active=true&limit=${maxDefaultLimit}`).then(d => { if (Array.isArray(d)) setPromotions(d); }),
+              ]).catch(handleFetchError);
+            }
           }
-          setHomeSections(sections);
-          
-          // Fetch products for custom, category, and brand sections
-          sections.filter((s: any) => ['custom', 'category', 'brand'].includes(s.type) && s.isVisible).forEach((section: any) => {
-            let url = '';
-            if (section.type === 'custom' && section.productIds?.length > 0) {
-              url = `/api/products?ids=${section.productIds.join(',')}`;
-            } else if (section.type === 'category' && section.categoryId) {
-              url = `/api/products?category=${section.categoryId}&limit=12`;
-            } else if (section.type === 'brand' && section.brandId) {
-              url = `/api/products?brand=${section.brandId}&limit=12`;
-            }
-            if (url) {
-              fetchDynamic(url)
-                .then(products => {
-                  setCustomProducts(prev => ({ ...prev, [section.id]: Array.isArray(products) ? products : [] }));
-                })
-                .catch(err => {
-                  handleFetchError(err);
-                  setCustomProducts(prev => ({ ...prev, [section.id]: [] }));
-                });
-            }
-          });
         } catch (e) {}
       }
-    }).catch(handleFetchError);
+    };
+
+    fetchWithCache('/api/settings', { signal, priority: 'high' } as any)
+      .then(applySettingsData)
+      .catch(handleFetchError);
 
     const loadCategories = async (forceFresh = false) => {
       setLoadingCategories(true);
@@ -681,51 +770,23 @@ export default function Home() {
     });
 
     const loadSections = () => {
-      fetchDynamic('/api/settings')
-        .then(data => {
-          if ((data as any).hero_video_config) {
-            try {
-              const cfg = typeof (data as any).hero_video_config === 'string'
-                ? JSON.parse((data as any).hero_video_config)
-                : (data as any).hero_video_config;
-              setHeroVideoConfig(cfg);
-            } catch (e) {}
-          }
-          if ((data as any).home_sections) {
-            try {
-              const sections = JSON.parse((data as any).home_sections);
-              setHomeSections(sections);
-              
-              sections.filter((s: any) => ['custom', 'category', 'brand'].includes(s.type) && s.isVisible).forEach((section: any) => {
-                let url = '';
-                if (section.type === 'custom' && section.productIds?.length > 0) {
-                  url = `/api/products?ids=${section.productIds.join(',')}`;
-                } else if (section.type === 'category' && section.categoryId) {
-                  url = `/api/products?category=${section.categoryId}&limit=12`;
-                } else if (section.type === 'brand' && section.brandId) {
-                  url = `/api/products?brand=${section.brandId}&limit=12`;
-                }
-                
-                if (url) {
-                  fetchDynamic(url)
-                .then(products => {
-                  setCustomProducts(prev => ({ ...prev, [section.id]: Array.isArray(products) ? products : [] }));
-                })
-                .catch(err => {
-                  console.error(err);
-                  setCustomProducts(prev => ({ ...prev, [section.id]: [] }));
-                });
-                }
-              });
-            } catch (e) {}
-          }
-        })
-        .catch(console.error);
+      invalidateFetchCache('/api/settings');
+      fetch(`/api/settings?t=${Date.now()}`, { cache: 'no-store', signal })
+        .then(r => r.json())
+        .then(applySettingsData)
+        .catch(handleFetchError);
+    };
+    const handleStorageUpdate = (e: StorageEvent) => {
+      if (e.key === 'zorando_sections_updated_at') {
+        loadSections();
+      }
     };
     window.addEventListener('zorando_sections_updated', loadSections);
+    window.addEventListener('storage', handleStorageUpdate);
     return () => {
       controller.abort();
       window.removeEventListener('zorando_sections_updated', loadSections);
+      window.removeEventListener('storage', handleStorageUpdate);
     };
   }, []);
 
@@ -980,76 +1041,168 @@ export default function Home() {
           ))}
         </div>
       ) : homeSections.filter(s => s.isVisible).map(section => {
+        const cleanTitle = (section.title || '').trim();
+        const emojiStr = (section.emoji || '').trim();
+        const displayTitle =
+          emojiStr && !cleanTitle.includes(emojiStr) ? `${cleanTitle} ${emojiStr}` : cleanTitle;
+        const maxItems = Math.max(1, Number(section.maxItems) || 10);
+        const desktopCarousel = section.desktopLayout === 'carousel';
+        const accentStyle = section.accentStyle || 'default';
+
         if (section.type === 'flash_sales' && promotions.length > 0) {
           return (
             <section key={section.id}>
-              <FlashSalesHeader link={`/category/all?special_offers=true&title=${encodeURIComponent('Ventes Flash')}`} />
-              <Suspense fallback={<GridSkeleton />}><ProductGrid products={promotions.slice(0, 10)} isCarousel={true} isFlashSale={true} /></Suspense>
+              <FlashSalesHeader
+                title={cleanTitle || 'Ventes Flash'}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                link={section.customLink || `/category/all?special_offers=true&title=${encodeURIComponent(cleanTitle || 'Ventes Flash')}`}
+              />
+              <Suspense fallback={<GridSkeleton />}>
+                <ProductGrid
+                  products={promotions.slice(0, maxItems)}
+                  isCarousel={section.isCarouselOnMobile ?? true}
+                  desktopCarousel={desktopCarousel}
+                  isFlashSale={true}
+                />
+              </Suspense>
             </section>
           );
         }
         if (section.type === 'best_sellers' && bestSellers.length > 0) {
           return (
             <section key={section.id}>
-              <SectionHeader title={section.title || "Meilleures Ventes 🏆"} link={`/category/all?sort=top_sales&title=${encodeURIComponent(section.title || 'Meilleures Ventes')}`} />
-              <Suspense fallback={<GridSkeleton />}><ProductGrid products={bestSellers.slice(0, 10)} /></Suspense>
+              <SectionHeader
+                title={displayTitle || "Meilleures Ventes 🏆"}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                accentStyle={accentStyle}
+                link={section.customLink || `/category/all?sort=top_sales&title=${encodeURIComponent(cleanTitle || 'Meilleures Ventes')}`}
+              />
+              <Suspense fallback={<GridSkeleton />}>
+                <ProductGrid
+                  products={bestSellers.slice(0, maxItems)}
+                  isCarousel={section.isCarouselOnMobile ?? false}
+                  desktopCarousel={desktopCarousel}
+                />
+              </Suspense>
             </section>
           );
         }
         if (section.type === 'popular' && popularProducts.length > 0) {
           return (
             <section key={section.id}>
-              <SectionHeader title={section.title || "Produits Populaires 🔥"} link={`/category/all?sort=trending&title=${encodeURIComponent(section.title || 'Produits Populaires')}`} />
-              <Suspense fallback={<GridSkeleton />}><ProductGrid products={popularProducts.slice(0, 10)} /></Suspense>
+              <SectionHeader
+                title={displayTitle || "Produits Populaires 🔥"}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                accentStyle={accentStyle}
+                link={section.customLink || `/category/all?sort=trending&title=${encodeURIComponent(cleanTitle || 'Produits Populaires')}`}
+              />
+              <Suspense fallback={<GridSkeleton />}>
+                <ProductGrid
+                  products={popularProducts.slice(0, maxItems)}
+                  isCarousel={section.isCarouselOnMobile ?? false}
+                  desktopCarousel={desktopCarousel}
+                />
+              </Suspense>
             </section>
           );
         }
         if (section.type === 'new' && newProducts.length > 0) {
           return (
             <section key={section.id}>
-              <SectionHeader title={section.title || "Nouveautés 🆕"} link={`/category/all?sort=newest&title=${encodeURIComponent(section.title || 'Nouveautés')}`} />
-              <Suspense fallback={<GridSkeleton />}><ProductGrid products={newProducts.slice(0, 10)} /></Suspense>
+              <SectionHeader
+                title={displayTitle || "Nouveautés 🆕"}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                accentStyle={accentStyle}
+                link={section.customLink || `/category/all?sort=newest&title=${encodeURIComponent(cleanTitle || 'Nouveautés')}`}
+              />
+              <Suspense fallback={<GridSkeleton />}>
+                <ProductGrid
+                  products={newProducts.slice(0, maxItems)}
+                  isCarousel={section.isCarouselOnMobile ?? false}
+                  desktopCarousel={desktopCarousel}
+                />
+              </Suspense>
             </section>
           );
         }
         if (section.type === 'random' && randomProducts.length > 0) {
           return (
             <section key={section.id}>
-              <SectionHeader title={section.title || "Découverte Aléatoire 🎲"} link={`/category/all?sort=random&title=${encodeURIComponent(section.title || 'Découverte Aléatoire')}`} />
-              <Suspense fallback={<GridSkeleton />}><ProductGrid products={randomProducts.slice(0, 10)} /></Suspense>
+              <SectionHeader
+                title={displayTitle || "Découverte Aléatoire 🎲"}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                accentStyle={accentStyle}
+                link={section.customLink || `/category/all?sort=random&title=${encodeURIComponent(cleanTitle || 'Découverte Aléatoire')}`}
+              />
+              <Suspense fallback={<GridSkeleton />}>
+                <ProductGrid
+                  products={randomProducts.slice(0, maxItems)}
+                  isCarousel={section.isCarouselOnMobile ?? false}
+                  desktopCarousel={desktopCarousel}
+                />
+              </Suspense>
             </section>
           );
         }
-        if (['custom', 'category', 'brand'].includes(section.type)) {
-          
-          // If the key is not in customProducts yet, it means we haven't finished fetching it.
+        if (['custom', 'category', 'subcategory', 'brand'].includes(section.type)) {
           const isSectionLoading = !(section.id in customProducts);
-          const sectionProducts = customProducts[section.id] || [];
-          
+          const rawProducts = customProducts[section.id] || [];
+          const sectionProducts = section.type === 'custom' && !section.maxItems
+            ? rawProducts
+            : rawProducts.slice(0, maxItems);
+
           if (!isSectionLoading && sectionProducts.length === 0) return null;
 
-          
-          let link = "/category/all";
-          if (section.type === 'category' && section.categoryId) {
-            const cat = categories.find(c => c.id == section.categoryId);
-            if (cat) link = `/category/${cat.slug}`;
-          } else if (section.type === 'brand' && section.brandId) {
-            const brand = brands.find(b => b.id == section.brandId);
-            if (brand) link = `/brands/${brand.slug}`;
-          } else if (section.type === 'custom' && section.productIds && section.productIds.length > 0) {
-            link = `/category/all?ids=${section.productIds.join(',')}&title=${encodeURIComponent(section.title)}`;
+          let link = section.customLink || "/category/all";
+          if (!section.customLink) {
+            if (section.type === 'category' && section.categoryId) {
+              const cat = categories.find(c => String(c.id) === String(section.categoryId));
+              if (cat) link = `/category/${cat.slug}`;
+            } else if (section.type === 'subcategory' && section.subcategoryId) {
+              for (const cat of categories) {
+                const sub = (cat.subcategories || []).find((s: any) => String(s.id) === String(section.subcategoryId));
+                if (sub) {
+                  link = `/category/${sub.slug}?sub=true`;
+                  break;
+                }
+              }
+            } else if (section.type === 'brand' && section.brandId) {
+              const brand = brands.find(b => String(b.id) === String(section.brandId));
+              if (brand) link = `/brands/${brand.slug}`;
+            } else if (section.type === 'custom' && section.productIds && section.productIds.length > 0) {
+              link = `/category/all?ids=${section.productIds.join(',')}&title=${encodeURIComponent(cleanTitle)}`;
+            }
           }
 
           const isCarousel = section.isCarouselOnMobile ?? true;
           return (
             <section key={section.id}>
-              <SectionHeader title={`${section.title} ${section.emoji || ''}`} link={link} />
+              <SectionHeader
+                title={displayTitle}
+                subtitle={section.subtitle}
+                badge={section.badge}
+                ctaText={section.ctaText}
+                accentStyle={accentStyle}
+                link={link}
+              />
               {isSectionLoading ? (
                 <GridSkeleton />
-              ) : isCarousel ? (
-                <ProductGrid products={sectionProducts} isCarousel={true} />
               ) : (
-                <ProductGrid products={sectionProducts} />
+                <ProductGrid
+                  products={sectionProducts}
+                  isCarousel={isCarousel}
+                  desktopCarousel={desktopCarousel}
+                />
               )}
             </section>
           );

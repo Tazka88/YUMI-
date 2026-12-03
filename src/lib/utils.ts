@@ -8,6 +8,18 @@ export const getResizedImageUrl = (url: string | null | undefined, width: number
 
 const fetchCache = new Map<string, { promise: Promise<any>, timestamp: number }>();
 
+export const invalidateFetchCache = (urlPrefix?: string) => {
+  if (!urlPrefix) {
+    fetchCache.clear();
+    return;
+  }
+  for (const key of Array.from(fetchCache.keys())) {
+    if (key.startsWith(urlPrefix)) {
+      fetchCache.delete(key);
+    }
+  }
+};
+
 export const fetchWithCache = async (url: string, options?: RequestInit & { retries?: number, maxAge?: number }) => {
   const cacheKey = url;
   const now = Date.now();

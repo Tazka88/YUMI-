@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ShoppingCart, Star, Heart } from 'lucide-react';
+import { ShoppingCart, Star, Heart, Plus } from 'lucide-react';
 import { useCartStore } from '../store/cartStore';
 import { useWishlistStore } from '../store/wishlistStore';
 import { useAuth } from '../lib/AuthContext';
@@ -57,61 +57,66 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
   const hasVariations = parsedVariations.length > 0;
 
   return (
-    <div className="bg-white rounded-xl shadow-[0_2px_10px_rgba(0,0,0,0.06)] hover:shadow-xl transition-all duration-300 overflow-hidden group flex flex-col h-full relative border border-gray-100/80">
-      <div className="relative block aspect-[4/5] sm:aspect-square bg-gray-50/50 overflow-hidden shrink-0">
-        {/* Badges - Top left */}
-        <div className="absolute top-1 left-1 sm:top-2 sm:left-2 flex flex-col gap-1 z-10">
-          {isPromo && (
-            <div className="bg-orange-500 text-white text-[10px] sm:text-xs font-bold px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-sm shadow-sm">
-              -{discount}%
-            </div>
-          )}
-          {product.is_fast_delivery && (
-            <div className="bg-green-500 text-white text-[8px] sm:text-[10px] font-bold px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-sm shadow-sm leading-tight">
-              LIVRAISON RAPIDE
-            </div>
-          )}
-        </div>
+    <div className="bg-white rounded-xl shadow-[0_1px_6px_rgba(0,0,0,0.06)] hover:shadow-lg transition-all duration-200 overflow-hidden group flex flex-col h-full relative border border-gray-100">
+      <div className="relative block aspect-square bg-white overflow-hidden shrink-0">
+        {/* Top-left subtle fast delivery tag (if applicable) */}
+        {product.is_fast_delivery && (
+          <div className="absolute top-2 left-2 z-10 bg-emerald-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs leading-tight tracking-wide">
+            LIVRAISON RAPIDE
+          </div>
+        )}
 
-        {/* Favorite Heart Button - Top right */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            toggleFavorite(product, user);
-          }}
-          className={`absolute top-2 right-2 p-2 rounded-full shadow-md z-10 transition-all duration-200 active:scale-90 ${
-            isFavorite 
-              ? 'bg-red-50 text-red-500 hover:bg-red-100' 
-              : 'bg-white/90 hover:bg-white text-gray-400 hover:text-red-500'
-          }`}
-          title={isFavorite ? 'Retirer des favoris' : 'Ajouter à ma liste d\'envies'}
-        >
-          <Heart size={18} className={isFavorite ? 'fill-red-500 text-red-500' : ''} />
-        </button>
-        
-        {/* Quick Add to Cart - Top right (under Heart) */}
-        {!isOutOfStock && !hasVariations && (
-          <button 
+        {/* Top-right Quick Actions: Circular dark "+" button (matching screenshots) + Wishlist Heart */}
+        <div className="absolute top-2 right-2 z-10 flex flex-col gap-1.5">
+          {!isOutOfStock && !hasVariations ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!user) {
+                  setAuthIntent('cart');
+                  setShowAuthModal(true);
+                  return;
+                }
+                addItem(product as any, 1);
+                toast.success(`"${product.name}" ajouté au panier !`);
+              }}
+              className="w-8 h-8 rounded-full bg-neutral-800/90 hover:bg-[#FF6A00] text-white flex items-center justify-center shadow-sm transition-colors duration-200 active:scale-90 cursor-pointer"
+              title="Ajouter au panier"
+              aria-label="Ajouter au panier"
+            >
+              <Plus size={17} strokeWidth={2.5} />
+            </button>
+          ) : !isOutOfStock && hasVariations ? (
+            <Link
+              to={`/product/${product.slug}`}
+              className="w-8 h-8 rounded-full bg-neutral-800/90 hover:bg-[#FF6A00] text-white flex items-center justify-center shadow-sm transition-colors duration-200 active:scale-90"
+              title="Choisir les options"
+              aria-label="Choisir les options"
+            >
+              <Plus size={17} strokeWidth={2.5} />
+            </Link>
+          ) : null}
+
+          <button
             type="button"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (!user) {
-                setAuthIntent('cart');
-                setShowAuthModal(true);
-                return;
-              }
-              addItem(product as any, 1);
-              toast.success(`"${product.name}" ajouté au panier !`);
+              toggleFavorite(product, user);
             }}
-            className="absolute top-11 right-2 bg-white/90 hover:bg-orange-500 text-orange-500 hover:text-white p-2 rounded-full shadow-md z-10 transition-colors duration-200 active:scale-90"
-            title="Ajouter au panier"
+            className={`w-8 h-8 rounded-full flex items-center justify-center shadow-xs transition-all duration-200 active:scale-90 cursor-pointer border ${
+              isFavorite
+                ? 'bg-red-50 text-red-500 border-red-200 hover:bg-red-100'
+                : 'bg-white/95 hover:bg-white text-gray-400 hover:text-red-500 border-gray-200/80'
+            }`}
+            title={isFavorite ? 'Retirer des favoris' : 'Ajouter à ma liste d\'envies'}
+            aria-label={isFavorite ? 'Retirer des favoris' : 'Ajouter à ma liste d\'envies'}
           >
-            <ShoppingCart size={18} />
+            <Heart size={14} className={isFavorite ? 'fill-red-500 text-red-500' : ''} />
           </button>
-        )}
+        </div>
 
         <Link to={`/product/${product.slug}`} className="block w-full h-full">
           <img 
@@ -124,14 +129,14 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
             decoding="async"
             width="400"
             height="400"
-            className={`w-full h-full object-contain p-2 sm:p-3 drop-shadow-sm group-hover:scale-110 transition-transform duration-500 mix-blend-multiply ${isOutOfStock ? 'opacity-50 grayscale' : ''}`}
+            className={`w-full h-full object-contain p-2.5 sm:p-3 group-hover:scale-105 transition-transform duration-300 ${isOutOfStock ? 'opacity-50 grayscale' : ''}`}
             referrerPolicy="no-referrer"
           />
 
           {/* Out of stock overlay */}
           {isOutOfStock && (
-            <div className="absolute inset-0 flex items-center justify-center bg-white/40 z-10">
-              <span className="bg-gray-800 text-white text-sm font-bold px-3 py-1 rounded">
+            <div className="absolute inset-0 flex items-center justify-center bg-white/50 z-10">
+              <span className="bg-gray-900 text-white text-xs font-bold px-3 py-1 rounded-md">
                 Rupture de stock
               </span>
             </div>
@@ -139,44 +144,49 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
         </Link>
       </div>
       
-      <div className="p-2 sm:p-3 flex flex-col flex-grow bg-white">
-        <Link to={`/product/${product.slug}`} className="text-xs sm:text-sm text-gray-800 hover:text-orange-500 line-clamp-2 mb-1 sm:mb-2 flex-grow font-medium leading-snug">
+      <div className="p-2.5 sm:p-3 flex flex-col flex-grow bg-white border-t border-gray-50">
+        <Link to={`/product/${product.slug}`} className="text-xs sm:text-[13px] text-gray-800 hover:text-[#FF6A00] line-clamp-2 mb-1.5 font-medium leading-snug min-h-[34px]">
           {product.name}
         </Link>
-        <div className="flex items-center mb-1 sm:mb-2">
-          <div className="flex text-orange-400 text-[10px] sm:text-xs">
-            {[1, 2, 3, 4, 5].map(star => (
-              <Star key={star} fill={star <= Math.round(avgRating) ? "currentColor" : "none"} size={12} className="sm:w-3.5 sm:h-3.5" />
-            ))}
+
+        {reviewsCount > 0 && (
+          <div className="flex items-center gap-1 mb-1.5 tabular-nums">
+            <Star fill="currentColor" size={12} className="text-[#FF6A00] shrink-0" />
+            <span className="text-[11px] font-bold text-gray-800">{avgRating.toFixed(1)}</span>
+            <span className="text-[11px] text-gray-400">({reviewsCount})</span>
           </div>
-          <span className="text-[10px] sm:text-xs text-gray-500 ml-1">({reviewsCount})</span>
-        </div>
-        <div className="flex flex-col mt-auto mb-2 sm:mb-3">
+        )}
+
+        <div className="flex flex-col mt-auto mb-2 tabular-nums">
           {isPromo ? (
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm text-gray-400 line-through font-normal">
-                {formatPrice(product.price)}
-              </span>
-              <span className="text-base sm:text-lg font-black text-[#FF6B00]">
+            <>
+              <span className="text-[15px] sm:text-base font-extrabold text-gray-900 leading-tight">
                 {formatPrice(product.promo_price!)}
               </span>
-              <span className="bg-[#FF6B00] text-white text-[10px] sm:text-xs font-bold px-1.5 py-0.5 rounded shadow-xs leading-none">
-                -{discount}%
-              </span>
-            </div>
+              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span className="text-[11px] sm:text-xs text-gray-400 line-through font-normal">
+                  {formatPrice(product.price)}
+                </span>
+                <span className="bg-emerald-700 text-white text-[10px] font-bold px-1.5 py-0.5 rounded leading-none">
+                  -{discount}%
+                </span>
+              </div>
+            </>
           ) : (
-            <div className="text-base sm:text-lg font-bold text-gray-900">{formatPrice(product.price)}</div>
+            <div className="text-[15px] sm:text-base font-extrabold text-gray-900 leading-tight">
+              {formatPrice(product.price)}
+            </div>
           )}
         </div>
 
         {isFlashSale && !isOutOfStock && (
-          <div className="mb-2 sm:mb-3">
-            <div className="text-[10px] sm:text-xs text-gray-700 mb-1 font-medium">
+          <div className="mb-2 tabular-nums">
+            <div className="text-[10px] text-gray-600 mb-1 font-medium">
               {product.stock} articles restants
             </div>
-            <div className="w-full bg-gray-200 rounded-full h-1.5 sm:h-2">
+            <div className="w-full bg-gray-200 rounded-full h-1.5">
               <div 
-                className="bg-red-600 h-1.5 sm:h-2 rounded-full transition-all duration-500" 
+                className="bg-[#FF6A00] h-1.5 rounded-full transition-all duration-500" 
                 style={{ width: `${Math.max(5, Math.min(100, (product.stock / 50) * 100))}%` }}
               ></div>
             </div>
@@ -184,13 +194,13 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
         )}
 
         {!isOutOfStock && (
-          <div className="mt-auto pt-2 flex justify-center">
+          <div className="mt-auto pt-1">
             {hasVariations ? (
               <Link 
                 to={`/product/${product.slug}`}
-                className="w-[85%] sm:w-full mx-auto bg-gray-800 text-white py-1.5 sm:py-2.5 rounded-lg text-[11px] sm:text-sm font-bold shadow hover:shadow-lg hover:bg-gray-900 transition-all duration-200 flex items-center justify-center tracking-wide"
+                className="w-full bg-gray-900 text-white py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-1.5"
               >
-                Choisir les options
+                <span>Choisir les options</span>
               </Link>
             ) : (
               <button 
@@ -205,9 +215,10 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
                   saveDirectBuyItem(directBuyItem);
                   navigate('/checkout', { state: { directBuyItem } });
                 }}
-                className="w-[85%] sm:w-full mx-auto bg-orange-500 text-white py-1.5 sm:py-2.5 rounded-lg text-[11px] sm:text-sm font-bold shadow hover:shadow-lg hover:bg-orange-600 transition-all duration-200 transform hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center tracking-wide cursor-pointer"
+                className="w-full bg-[#FF6A00] text-white py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold hover:bg-orange-600 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                Acheter maintenant
+                <ShoppingCart size={13} />
+                <span>Acheter maintenant</span>
               </button>
             )}
           </div>

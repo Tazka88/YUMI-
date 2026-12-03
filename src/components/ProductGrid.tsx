@@ -35,22 +35,22 @@ export default function ProductGrid({
           type="button"
           onClick={() => scrollTrack('left')}
           aria-label="Produits précédents"
-          className="hidden md:flex items-center justify-center w-10 h-10 rounded-full bg-white border border-gray-200 text-gray-700 hover:text-orange-600 hover:border-orange-300 shadow-md absolute -left-3 top-1/2 -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 transition-opacity cursor-pointer"
+          className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-white/95 border border-gray-200 text-gray-800 hover:text-[#FF6A00] hover:border-orange-300 shadow-md absolute -left-2 top-1/2 -translate-y-1/2 z-20 opacity-90 group-hover/carousel:opacity-100 transition-all cursor-pointer"
         >
-          <ChevronLeft size={20} />
+          <ChevronLeft size={19} />
         </button>
 
         <div
           ref={trackRef}
-          className={`${mobileClasses} md:flex md:overflow-x-auto md:snap-x md:hide-scrollbar md:gap-4 md:pb-3 md:px-0 md:mx-0 scroll-smooth`}
+          className={`${mobileClasses} md:flex md:overflow-x-auto md:snap-x md:hide-scrollbar md:gap-3 md:pb-1 md:px-0 md:mx-0 scroll-smooth`}
         >
           {products.map((p) => (
             <div
               key={p.id}
               className={
                 isCarousel
-                  ? 'w-[165px] sm:w-[205px] md:w-[225px] lg:w-[232px] shrink-0 snap-start'
-                  : 'md:w-[225px] lg:w-[232px] md:shrink-0 md:snap-start'
+                  ? 'w-[158px] sm:w-[186px] md:w-[196px] lg:w-[202px] shrink-0 snap-start'
+                  : 'md:w-[196px] lg:w-[202px] md:shrink-0 md:snap-start'
               }
             >
               <ProductCard product={p} priority={false} isFlashSale={isFlashSale} />
@@ -62,9 +62,9 @@ export default function ProductGrid({
           type="button"
           onClick={() => scrollTrack('right')}
           aria-label="Produits suivants"
-          className="hidden md:flex items-center justify-center w-10 h-10 rounded-full bg-white border border-gray-200 text-gray-700 hover:text-orange-600 hover:border-orange-300 shadow-md absolute -right-3 top-1/2 -translate-y-1/2 z-20 opacity-0 group-hover/carousel:opacity-100 transition-opacity cursor-pointer"
+          className="hidden md:flex items-center justify-center w-9 h-9 rounded-full bg-white/95 border border-gray-200 text-gray-800 hover:text-[#FF6A00] hover:border-orange-300 shadow-md absolute -right-2 top-1/2 -translate-y-1/2 z-20 opacity-90 group-hover/carousel:opacity-100 transition-all cursor-pointer"
         >
-          <ChevronRight size={20} />
+          <ChevronRight size={19} />
         </button>
       </div>
     );

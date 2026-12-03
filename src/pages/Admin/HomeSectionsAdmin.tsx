@@ -48,7 +48,20 @@ export type HomeSectionType =
   | 'brand';
 
 export type DesktopLayoutMode = 'grid' | 'carousel';
-export type SectionAccentStyle = 'default' | 'dark' | 'warm';
+export type SectionAccentStyle = 'default' | 'auto' | 'orange' | 'dark' | 'warm' | 'white';
+
+const resolvePreviewTheme = (
+  accentStyle: SectionAccentStyle | undefined,
+  visibleIdx: number,
+  isFlashSale = false
+): 'orange' | 'dark' | 'white' | 'warm' => {
+  if (accentStyle === 'orange' || accentStyle === 'dark' || accentStyle === 'white' || accentStyle === 'warm') {
+    return accentStyle;
+  }
+  if (isFlashSale) return 'dark';
+  const cycle: Array<'orange' | 'dark' | 'white'> = ['orange', 'dark', 'white'];
+  return cycle[visibleIdx % cycle.length];
+};
 
 export interface HomeSection {
   id: string;
@@ -71,11 +84,11 @@ export interface HomeSection {
 }
 
 export const DEFAULT_HOME_SECTIONS: HomeSection[] = [
-  { id: 'flash_sales', type: 'flash_sales', title: 'Ventes Flash', emoji: '⚡', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'grid', accentStyle: 'dark' },
-  { id: 'best_sellers', type: 'best_sellers', title: 'Meilleures Ventes', emoji: '🏆', isVisible: true, maxItems: 10, isCarouselOnMobile: false, desktopLayout: 'grid', accentStyle: 'default' },
-  { id: 'popular', type: 'popular', title: 'Produits Populaires', emoji: '🔥', isVisible: true, maxItems: 10, isCarouselOnMobile: false, desktopLayout: 'grid', accentStyle: 'default' },
-  { id: 'new', type: 'new', title: 'Nouveautés', emoji: '🆕', isVisible: true, maxItems: 10, isCarouselOnMobile: false, desktopLayout: 'grid', accentStyle: 'default' },
-  { id: 'random', type: 'random', title: 'Découverte Aléatoire', emoji: '🎲', isVisible: true, maxItems: 10, isCarouselOnMobile: false, desktopLayout: 'grid', accentStyle: 'default' },
+  { id: 'flash_sales', type: 'flash_sales', title: 'Ventes Flash', emoji: '⚡', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'carousel', accentStyle: 'dark' },
+  { id: 'best_sellers', type: 'best_sellers', title: 'Meilleures Ventes', emoji: '🏆', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'carousel', accentStyle: 'auto' },
+  { id: 'popular', type: 'popular', title: 'Produits Populaires', emoji: '🔥', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'carousel', accentStyle: 'auto' },
+  { id: 'new', type: 'new', title: 'Nouveautés', emoji: '🆕', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'carousel', accentStyle: 'auto' },
+  { id: 'random', type: 'random', title: 'Découverte Aléatoire', emoji: '🎲', isVisible: true, maxItems: 10, isCarouselOnMobile: true, desktopLayout: 'carousel', accentStyle: 'auto' },
 ];
 
 const SYSTEM_TYPES: HomeSectionType[] = ['flash_sales', 'best_sellers', 'popular', 'new', 'random'];
@@ -154,8 +167,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
   const [newSectionBadge, setNewSectionBadge] = useState('');
   const [newSectionMaxItems, setNewSectionMaxItems] = useState<number>(10);
   const [newSectionIsCarousel, setNewSectionIsCarousel] = useState(true);
-  const [newSectionDesktopLayout, setNewSectionDesktopLayout] = useState<DesktopLayoutMode>('grid');
-  const [newSectionAccentStyle, setNewSectionAccentStyle] = useState<SectionAccentStyle>('default');
+  const [newSectionDesktopLayout, setNewSectionDesktopLayout] = useState<DesktopLayoutMode>('carousel');
+  const [newSectionAccentStyle, setNewSectionAccentStyle] = useState<SectionAccentStyle>('auto');
 
   // Edit section modal state
   const [editingSection, setEditingSection] = useState<HomeSection | null>(null);
@@ -211,9 +224,9 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                 emoji: '🎲',
                 isVisible: true,
                 maxItems: 10,
-                isCarouselOnMobile: false,
-                desktopLayout: 'grid' as const,
-                accentStyle: 'default' as const,
+                isCarouselOnMobile: true,
+                desktopLayout: 'carousel' as const,
+                accentStyle: 'auto' as const,
               },
             ];
         setHomeSections(withRandom);
@@ -435,7 +448,7 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
   const handleToggleDesktopLayout = (id: string) => {
     const next = homeSections.map((s) =>
       s.id === id
-        ? { ...s, desktopLayout: s.desktopLayout === 'carousel' ? ('grid' as const) : ('carousel' as const) }
+        ? { ...s, desktopLayout: s.desktopLayout === 'grid' ? ('carousel' as const) : ('grid' as const) }
         : s
     );
     persistSections(next);
@@ -513,8 +526,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
     setNewSectionTargetId('');
     setNewSectionMaxItems(10);
     setNewSectionIsCarousel(true);
-    setNewSectionDesktopLayout('grid');
-    setNewSectionAccentStyle('default');
+    setNewSectionDesktopLayout('carousel');
+    setNewSectionAccentStyle('auto');
     setIsAddExpanded(false);
 
     if (created.type === 'custom') {
@@ -551,8 +564,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
       customLink: editingSection.customLink?.trim() || undefined,
       ctaText: editingSection.ctaText?.trim() || undefined,
       maxItems: Number(editingSection.maxItems) || 10,
-      desktopLayout: editingSection.desktopLayout || 'grid',
-      accentStyle: editingSection.accentStyle || 'default',
+      desktopLayout: editingSection.desktopLayout || 'carousel',
+      accentStyle: editingSection.accentStyle || 'auto',
     };
 
     const next = homeSections.map((s) => (s.id === cleaned.id ? cleaned : s));
@@ -587,8 +600,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
   const stats = useMemo(() => {
     const active = homeSections.filter((s) => s.isVisible).length;
     const hidden = homeSections.length - active;
-    const mobileCarousels = homeSections.filter((s) => s.isVisible && (s.isCarouselOnMobile ?? s.type === 'flash_sales')).length;
-    const desktopCarousels = homeSections.filter((s) => s.isVisible && s.desktopLayout === 'carousel').length;
+    const mobileCarousels = homeSections.filter((s) => s.isVisible && (s.isCarouselOnMobile ?? true)).length;
+    const desktopCarousels = homeSections.filter((s) => s.isVisible && s.desktopLayout !== 'grid').length;
     const pinnedProducts = homeSections.reduce((acc, s) => acc + (s.productIds?.length || 0), 0);
     return { active, hidden, total: homeSections.length, mobileCarousels, desktopCarousels, pinnedProducts };
   }, [homeSections]);
@@ -627,8 +640,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
       ...section,
       maxItems: section.maxItems || 10,
       isCarouselOnMobile: section.isCarouselOnMobile ?? true,
-      desktopLayout: section.desktopLayout || 'grid',
-      accentStyle: section.accentStyle || 'default',
+      desktopLayout: section.desktopLayout || 'carousel',
+      accentStyle: section.accentStyle || 'auto',
     });
   };
 
@@ -819,27 +832,29 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                   .map((section, idx) => {
                     const isCarousel =
                       previewDevice === 'mobile'
-                        ? section.isCarouselOnMobile ?? section.type === 'flash_sales'
-                        : section.desktopLayout === 'carousel';
-                    const cardCount = previewDevice === 'mobile' ? (isCarousel ? 3 : 4) : Math.min(5, section.maxItems || 10);
-                    const headerStyle =
-                      section.type === 'flash_sales' || section.accentStyle === 'dark'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : section.accentStyle === 'warm'
+                        ? section.isCarouselOnMobile ?? true
+                        : section.desktopLayout !== 'grid';
+                    const cardCount = previewDevice === 'mobile' ? (isCarousel ? 3 : 4) : Math.min(6, section.maxItems || 10);
+                    const theme = resolvePreviewTheme(section.accentStyle, idx, section.type === 'flash_sales');
+                    const isLightSurface = theme === 'white' || theme === 'warm';
+                    const showcaseBg =
+                      theme === 'orange'
+                        ? 'bg-gradient-to-r from-[#FF7000] to-[#F68B1E] text-white border-transparent'
+                        : theme === 'dark'
+                        ? 'bg-[#4A4A4F] text-white border-transparent'
+                        : theme === 'warm'
                         ? 'bg-orange-50 text-slate-900 border-orange-200'
-                        : 'bg-white text-slate-900 border-slate-200 border-b-2 border-b-orange-500';
+                        : 'bg-white text-slate-900 border-slate-200';
 
                     return (
-                      <div key={section.id} className="space-y-2">
-                        <div className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 ${headerStyle}`}>
+                      <div key={section.id} className={`rounded-2xl border p-3 sm:p-4 space-y-2.5 ${showcaseBg}`}>
+                        <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               {section.badge && (
                                 <span
                                   className={`text-[10px] font-bold uppercase tracking-wider ${
-                                    section.accentStyle === 'dark' || section.type === 'flash_sales'
-                                      ? 'text-orange-400'
-                                      : 'text-orange-600'
+                                    isLightSurface ? 'text-orange-600' : 'text-white/90'
                                   }`}
                                 >
                                   {section.badge} ·
@@ -853,9 +868,7 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                             {section.subtitle && (
                               <p
                                 className={`text-[11px] truncate mt-0.5 ${
-                                  section.accentStyle === 'dark' || section.type === 'flash_sales'
-                                    ? 'text-slate-300'
-                                    : 'text-slate-500'
+                                  isLightSurface ? 'text-slate-500' : 'text-white/85'
                                 }`}
                               >
                                 {section.subtitle}
@@ -863,13 +876,13 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                             )}
                           </div>
                           <span
-                            className={`text-[11px] font-semibold shrink-0 ${
-                              section.accentStyle === 'dark' || section.type === 'flash_sales'
-                                ? 'text-amber-400'
-                                : 'text-orange-600'
+                            className={`text-[11px] font-bold shrink-0 px-2.5 py-1 rounded-full ${
+                              isLightSurface
+                                ? 'bg-orange-50 text-orange-600 border border-orange-200'
+                                : 'bg-white text-slate-900'
                             }`}
                           >
-                            {section.ctaText || 'Voir tout'} →
+                            {section.ctaText || 'Voir plus'} →
                           </span>
                         </div>
 
@@ -879,23 +892,23 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                               ? 'flex gap-2 overflow-hidden'
                               : previewDevice === 'mobile'
                               ? 'grid grid-cols-2 gap-2'
-                              : 'grid grid-cols-5 gap-2.5'
+                              : 'grid grid-cols-5 gap-2'
                           }
                         >
                           {Array.from({ length: cardCount }).map((_, cIdx) => (
                             <div
                               key={cIdx}
-                              className={`border border-slate-200 rounded-lg p-2 bg-slate-50/70 ${
-                                isCarousel ? 'w-[125px] shrink-0' : ''
+                              className={`border border-slate-200/80 rounded-xl p-2 bg-white text-slate-900 ${
+                                isCarousel ? 'w-[120px] shrink-0' : ''
                               }`}
                             >
-                              <div className="h-14 bg-slate-200/70 rounded mb-1.5" />
+                              <div className="h-14 bg-slate-100 rounded-lg mb-1.5" />
                               <div className="h-2.5 bg-slate-200 rounded w-4/5 mb-1" />
-                              <div className="h-2.5 bg-orange-200 rounded w-1/2" />
+                              <div className="h-2.5 bg-orange-300 rounded w-1/2" />
                             </div>
                           ))}
                         </div>
-                        <div className="text-[10px] text-slate-400 flex items-center justify-between tabular-nums">
+                        <div className={`text-[10px] flex items-center justify-between tabular-nums ${isLightSurface ? 'text-slate-400' : 'text-white/75'}`}>
                           <span>Position #{idx + 1} · {getTargetLabel(section)}</span>
                           <span>
                             {isCarousel ? 'Carrousel horizontal' : 'Grille'} · max {section.maxItems || 10} produits
@@ -1131,15 +1144,17 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
               </select>
             </div>
             <div className="sm:col-span-3">
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Style d'en-tête</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Style de vitrine</label>
               <select
                 value={newSectionAccentStyle}
                 onChange={(e) => setNewSectionAccentStyle(e.target.value as SectionAccentStyle)}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-orange-500"
               >
-                <option value="default">Standard blanc</option>
-                <option value="warm">Chaleureux (Orange)</option>
-                <option value="dark">Vitrine sombre</option>
+                <option value="auto">Alternance auto (Orange / Sombre / Blanc)</option>
+                <option value="orange">Vitrine Orange vif</option>
+                <option value="dark">Vitrine Gris Anthracite</option>
+                <option value="white">Vitrine Blanche</option>
+                <option value="warm">Vitrine Crème</option>
               </select>
             </div>
           </div>
@@ -1209,8 +1224,8 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
               const isSystem = SYSTEM_TYPES.includes(section.type);
               const isDragging = dragIndex === index;
               const isDragTarget = dragOverIndex === index && dragIndex !== index;
-              const mobileCarousel = section.isCarouselOnMobile ?? (section.type === 'flash_sales');
-              const desktopMode = section.desktopLayout || 'grid';
+              const mobileCarousel = section.isCarouselOnMobile ?? true;
+              const desktopMode = section.desktopLayout === 'grid' ? 'grid' : 'carousel';
               const maxItems = section.maxItems || 10;
 
               return (
@@ -1565,7 +1580,7 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">Affichage Desktop</label>
                   <select
-                    value={editingSection.desktopLayout || 'grid'}
+                    value={editingSection.desktopLayout || 'carousel'}
                     onChange={(e) =>
                       setEditingSection({ ...editingSection, desktopLayout: e.target.value as DesktopLayoutMode })
                     }
@@ -1576,17 +1591,20 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Style d'en-tête</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Style de vitrine</label>
                   <select
-                    value={editingSection.accentStyle || 'default'}
+                    value={editingSection.accentStyle || 'auto'}
                     onChange={(e) =>
                       setEditingSection({ ...editingSection, accentStyle: e.target.value as SectionAccentStyle })
                     }
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:ring-2 focus:ring-orange-500"
                   >
-                    <option value="default">Standard blanc</option>
-                    <option value="warm">Chaleureux (Orange)</option>
-                    <option value="dark">Vitrine sombre</option>
+                    <option value="auto">Alternance auto (Orange / Sombre / Blanc)</option>
+                    <option value="default">Alternance auto (Standard)</option>
+                    <option value="orange">Vitrine Orange vif</option>
+                    <option value="dark">Vitrine Gris Anthracite</option>
+                    <option value="white">Vitrine Blanche</option>
+                    <option value="warm">Vitrine Crème</option>
                   </select>
                 </div>
               </div>
@@ -1638,61 +1656,69 @@ export default function HomeSectionsAdmin({ categories, brands }: HomeSectionsAd
                 </label>
               </div>
 
-              {/* Mini Header Live Preview */}
-              <div className="pt-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Aperçu de l'en-tête sur le site
-                </div>
-                <div
-                  className={`p-3.5 rounded-xl border flex items-center justify-between ${
-                    editingSection.accentStyle === 'dark' || editingSection.type === 'flash_sales'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : editingSection.accentStyle === 'warm'
-                      ? 'bg-orange-50 text-slate-900 border-orange-200'
-                      : 'bg-white text-slate-900 border-slate-200 border-b-2 border-b-orange-500'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      {editingSection.badge && (
-                        <span
-                          className={`text-[11px] font-bold uppercase tracking-wider ${
-                            editingSection.accentStyle === 'dark' || editingSection.type === 'flash_sales'
-                              ? 'text-orange-400'
-                              : 'text-orange-600'
-                          }`}
-                        >
-                          {editingSection.badge} ·
-                        </span>
-                      )}
-                      <span className="font-bold text-base">
-                        {editingSection.emoji ? `${editingSection.emoji} ` : ''}
-                        {editingSection.title || 'Titre de section'}
-                      </span>
+              {/* Mini Showcase Live Preview */}
+              {(() => {
+                const editIdx = Math.max(0, homeSections.findIndex((s) => s.id === editingSection.id));
+                const previewTheme = resolvePreviewTheme(
+                  editingSection.accentStyle,
+                  editIdx,
+                  editingSection.type === 'flash_sales'
+                );
+                const isLightSurface = previewTheme === 'white' || previewTheme === 'warm';
+                const showcaseClass =
+                  previewTheme === 'orange'
+                    ? 'bg-gradient-to-r from-[#FF7000] to-[#F68B1E] text-white border-transparent'
+                    : previewTheme === 'dark'
+                    ? 'bg-[#4A4A4F] text-white border-transparent'
+                    : previewTheme === 'warm'
+                    ? 'bg-orange-50 text-slate-900 border-orange-200'
+                    : 'bg-white text-slate-900 border-slate-200';
+
+                return (
+                  <div className="pt-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Aperçu de la vitrine sur le site
                     </div>
-                    {editingSection.subtitle && (
-                      <p
-                        className={`text-xs mt-0.5 ${
-                          editingSection.accentStyle === 'dark' || editingSection.type === 'flash_sales'
-                            ? 'text-slate-300'
-                            : 'text-slate-500'
+                    <div className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${showcaseClass}`}>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          {editingSection.badge && (
+                            <span
+                              className={`text-[11px] font-bold uppercase tracking-wider ${
+                                isLightSurface ? 'text-orange-600' : 'text-white/90'
+                              }`}
+                            >
+                              {editingSection.badge} ·
+                            </span>
+                          )}
+                          <span className="font-bold text-base truncate">
+                            {editingSection.emoji ? `${editingSection.emoji} ` : ''}
+                            {editingSection.title || 'Titre de section'}
+                          </span>
+                        </div>
+                        {editingSection.subtitle && (
+                          <p
+                            className={`text-xs mt-0.5 truncate ${
+                              isLightSurface ? 'text-slate-500' : 'text-white/85'
+                            }`}
+                          >
+                            {editingSection.subtitle}
+                          </p>
+                        )}
+                      </div>
+                      <span
+                        className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
+                          isLightSurface
+                            ? 'bg-orange-50 text-orange-600 border border-orange-200'
+                            : 'bg-white text-slate-900'
                         }`}
                       >
-                        {editingSection.subtitle}
-                      </p>
-                    )}
+                        {editingSection.ctaText || 'Voir plus'} →
+                      </span>
+                    </div>
                   </div>
-                  <span
-                    className={`text-xs font-semibold ${
-                      editingSection.accentStyle === 'dark' || editingSection.type === 'flash_sales'
-                        ? 'text-amber-400'
-                        : 'text-orange-600'
-                    }`}
-                  >
-                    {editingSection.ctaText || 'Voir tout'} →
-                  </span>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
                 <button

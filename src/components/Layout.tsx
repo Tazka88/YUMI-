@@ -225,18 +225,22 @@ export default function Layout() {
             </div>
 
             {/* Search Bar (Desktop) */}
-            <div ref={searchRef} className="hidden md:flex flex-1 max-w-xl relative">
-              <form onSubmit={handleSearch} className="w-full relative">
+            <div ref={searchRef} className="hidden md:flex flex-1 max-w-2xl relative">
+              <form onSubmit={handleSearch} className="w-full relative flex items-center">
+                <Search size={18} className="absolute left-4 text-gray-400 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Chercher un produit, une marque ou une catégorie..."
-                  className="w-full py-2 pl-4 pr-10 rounded-md bg-gray-50 border border-gray-200 text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all"
+                  placeholder="Cherchez un produit, une marque ou une catégorie"
+                  className="w-full py-2.5 pl-11 pr-32 rounded-full bg-gray-100/80 border border-gray-200 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF6A00] transition-all"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => { if (searchQuery.trim().length > 0) setShowSuggestions(true); }}
                 />
-                <button type="submit" className="absolute right-0 top-0 h-full px-3 text-gray-400 hover:text-orange-500 transition-colors">
-                  <Search size={18} />
+                <button
+                  type="submit"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-[#FF6A00] hover:bg-orange-600 text-white font-bold text-xs px-5 py-2 rounded-full transition-colors cursor-pointer shadow-xs"
+                >
+                  Rechercher
                 </button>
               </form>
 
@@ -427,16 +431,17 @@ export default function Layout() {
 
           {/* Search Bar (Mobile) */}
           <div ref={mobileSearchRef} className="mt-3 md:hidden relative px-1">
-            <form onSubmit={handleSearch} className="relative">
+            <form onSubmit={handleSearch} className="relative flex items-center">
+              <Search size={16} className="absolute left-3.5 text-gray-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Chercher un produit..."
-                className="w-full py-2 pl-4 pr-10 rounded-md bg-gray-50 border border-gray-200 text-gray-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all text-sm"
+                placeholder="Chercher un produit, une marque..."
+                className="w-full py-2 pl-9 pr-12 rounded-full bg-gray-100/90 border border-gray-200 text-gray-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-orange-500/20 focus:border-[#FF6A00] transition-all text-sm"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
-              <button type="submit" className="absolute right-0 top-0 h-full px-3 text-gray-400 hover:text-orange-500">
-                <Search size={18} />
+              <button type="submit" className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-[#FF6A00] text-white p-1.5 rounded-full">
+                <Search size={15} />
               </button>
             </form>
           </div>

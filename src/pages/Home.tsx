@@ -211,18 +211,49 @@ function AnimatedCounter({ target }: { target: number }) {
   return <span>+{target.toLocaleString('fr-FR')}</span>;
 }
 
+type ShowcaseTheme = 'orange' | 'dark' | 'white' | 'warm';
+
+const resolveShowcaseTheme = (
+  accentStyle: string | undefined,
+  visibleIdx: number,
+  isFlashSale = false
+): ShowcaseTheme => {
+  if (accentStyle === 'orange' || accentStyle === 'dark' || accentStyle === 'white' || accentStyle === 'warm') {
+    return accentStyle;
+  }
+  if (isFlashSale) return 'dark';
+  const cycle: ShowcaseTheme[] = ['orange', 'dark', 'white'];
+  return cycle[visibleIdx % cycle.length];
+};
+
+const getShowcaseContainerClass = (theme: ShowcaseTheme) => {
+  switch (theme) {
+    case 'orange':
+      return 'bg-gradient-to-r from-[#FF7000] to-[#F68B1E] text-white shadow-sm';
+    case 'dark':
+      return 'bg-[#4A4A4F] text-white shadow-sm';
+    case 'warm':
+      return 'bg-orange-50/90 border border-orange-200/80 text-gray-900 shadow-xs';
+    case 'white':
+    default:
+      return 'bg-white border border-gray-200/90 text-gray-900 shadow-xs';
+  }
+};
+
 const FlashSalesHeader = ({
   title,
   subtitle,
   badge,
   ctaText,
   link,
+  theme = 'dark',
 }: {
   title?: string;
   subtitle?: string;
   badge?: string;
   ctaText?: string;
   link?: string;
+  theme?: ShowcaseTheme;
 }) => {
   const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
 
@@ -231,9 +262,9 @@ const FlashSalesHeader = ({
       const now = new Date();
       const midnight = new Date();
       midnight.setHours(24, 0, 0, 0);
-      
+
       const diff = midnight.getTime() - now.getTime();
-      
+
       if (diff > 0) {
         setTimeLeft({
           hours: Math.floor((diff / (1000 * 60 * 60)) % 24),
@@ -249,39 +280,58 @@ const FlashSalesHeader = ({
   }, []);
 
   const formatNumber = (num: number) => num.toString().padStart(2, '0');
+  const isLightSurface = theme === 'white' || theme === 'warm';
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between mb-4 mt-8 bg-gray-900 p-4 rounded-xl shadow-md border border-gray-800 gap-3">
+    <div className="flex flex-col sm:flex-row items-center justify-between mb-4 gap-3">
       {/* Left: Title */}
-      <div className="flex flex-col items-center sm:items-start w-full sm:w-auto text-center sm:text-left">
+      <div className="flex flex-col items-center sm:items-start w-full sm:w-auto text-center sm:text-left min-w-0">
         {badge && (
-          <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400 mb-0.5">
+          <span
+            className={`text-[11px] font-bold uppercase tracking-wider mb-0.5 ${
+              isLightSurface ? 'text-[#FF6B00]' : 'text-white/90'
+            }`}
+          >
             {badge}
           </span>
         )}
-        <h3 className="text-xl font-bold text-white flex items-center gap-2">
+        <h3 className={`text-lg sm:text-2xl font-extrabold tracking-tight flex items-center gap-2 ${isLightSurface ? 'text-gray-900' : 'text-white'}`}>
           <span className="text-yellow-400 text-2xl">⚡</span> {title || 'Ventes Flash'}
         </h3>
-        {subtitle && <p className="text-xs text-gray-300 mt-0.5">{subtitle}</p>}
+        {subtitle && (
+          <p className={`text-xs sm:text-sm mt-0.5 ${isLightSurface ? 'text-gray-500' : 'text-white/85'}`}>
+            {subtitle}
+          </p>
+        )}
       </div>
 
       {/* Center: Countdown */}
       <div className="flex items-center gap-2">
-        <span className="text-gray-300 text-sm font-medium hidden md:inline mr-2">Se termine dans :</span>
+        <span className={`text-xs sm:text-sm font-medium hidden md:inline mr-1 ${isLightSurface ? 'text-gray-600' : 'text-white/85'}`}>
+          Se termine dans :
+        </span>
         <div className="flex items-center gap-1.5 tabular-nums">
-          <div className="bg-red-600 text-white font-bold text-lg px-2.5 py-1 rounded shadow-sm min-w-[36px] text-center">{formatNumber(timeLeft.hours)}</div>
-          <span className="text-white font-bold text-lg">:</span>
-          <div className="bg-red-600 text-white font-bold text-lg px-2.5 py-1 rounded shadow-sm min-w-[36px] text-center">{formatNumber(timeLeft.minutes)}</div>
-          <span className="text-white font-bold text-lg">:</span>
-          <div className="bg-red-600 text-white font-bold text-lg px-2.5 py-1 rounded shadow-sm min-w-[36px] text-center">{formatNumber(timeLeft.seconds)}</div>
+          <div className="bg-red-600 text-white font-bold text-base sm:text-lg px-2.5 py-1 rounded-lg shadow-xs min-w-[34px] text-center">{formatNumber(timeLeft.hours)}</div>
+          <span className={`font-bold text-base sm:text-lg ${isLightSurface ? 'text-gray-900' : 'text-white'}`}>:</span>
+          <div className="bg-red-600 text-white font-bold text-base sm:text-lg px-2.5 py-1 rounded-lg shadow-xs min-w-[34px] text-center">{formatNumber(timeLeft.minutes)}</div>
+          <span className={`font-bold text-base sm:text-lg ${isLightSurface ? 'text-gray-900' : 'text-white'}`}>:</span>
+          <div className="bg-red-600 text-white font-bold text-base sm:text-lg px-2.5 py-1 rounded-lg shadow-xs min-w-[34px] text-center">{formatNumber(timeLeft.seconds)}</div>
         </div>
       </div>
 
       {/* Right: Link */}
       {link && (
-        <div className="w-full sm:w-auto flex justify-center sm:justify-end">
-          <Link to={link} className="text-white hover:text-yellow-400 font-semibold text-sm flex items-center transition-colors whitespace-nowrap">
-            {ctaText || 'Voir plus'} <ChevronRight size={18} className="ml-1" />
+        <div className="w-full sm:w-auto flex justify-center sm:justify-end shrink-0">
+          <Link
+            to={link}
+            className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-xs transition-all whitespace-nowrap ${
+              isLightSurface
+                ? 'bg-[#FF6B00] text-white hover:bg-orange-600'
+                : 'bg-white text-gray-900 hover:bg-gray-50'
+            }`}
+          >
+            <span>{ctaText || 'Voir plus'}</span>
+            <ChevronRight size={15} />
           </Link>
         </div>
       )}
@@ -294,7 +344,7 @@ const SectionHeader = ({
   subtitle,
   badge,
   ctaText,
-  accentStyle = 'default',
+  accentStyle = 'white',
   link,
   children,
 }: {
@@ -302,27 +352,17 @@ const SectionHeader = ({
   subtitle?: string;
   badge?: string;
   ctaText?: string;
-  accentStyle?: 'default' | 'dark' | 'warm';
+  accentStyle?: string;
   link?: string;
   children?: React.ReactNode;
 }) => {
-  const containerClass =
-    accentStyle === 'dark'
-      ? 'bg-slate-900 text-white border border-slate-800 shadow-md'
-      : accentStyle === 'warm'
-      ? 'bg-gradient-to-r from-orange-50 via-amber-50/50 to-white border border-orange-200/80 border-b-2 border-b-orange-500 shadow-[0_2px_10px_rgba(0,0,0,0.06)]'
-      : 'bg-white border border-gray-100 border-b-2 border-b-orange-500 shadow-[0_2px_10px_rgba(0,0,0,0.06)]';
-
-  const titleClass = accentStyle === 'dark' ? 'text-white' : 'text-gray-900';
-  const subtitleClass = accentStyle === 'dark' ? 'text-slate-300' : 'text-gray-500';
-  const badgeClass = accentStyle === 'dark' ? 'text-orange-400' : 'text-orange-600';
-  const linkClass =
-    accentStyle === 'dark'
-      ? 'text-amber-400 hover:text-amber-300'
-      : 'text-orange-500 hover:text-orange-600';
+  const isLightSurface = accentStyle === 'white' || accentStyle === 'warm' || accentStyle === 'default';
+  const titleClass = isLightSurface ? 'text-gray-900' : 'text-white';
+  const subtitleClass = isLightSurface ? 'text-gray-500' : 'text-white/90';
+  const badgeClass = isLightSurface ? 'text-[#FF6B00]' : 'text-white/90';
 
   return (
-    <div className={`flex items-center justify-between gap-4 mb-4 mt-8 p-3.5 sm:px-4 rounded-xl ${containerClass}`}>
+    <div className="flex items-center justify-between gap-3 mb-3.5 sm:mb-4">
       <div className="min-w-0">
         {badge && (
           <div className={`text-[11px] font-bold uppercase tracking-wider mb-0.5 ${badgeClass}`}>
@@ -330,7 +370,7 @@ const SectionHeader = ({
           </div>
         )}
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className={`text-base sm:text-lg font-bold truncate ${titleClass}`}>{title}</h3>
+          <h3 className={`text-lg sm:text-2xl font-extrabold tracking-tight truncate ${titleClass}`}>{title}</h3>
           {children}
         </div>
         {subtitle && (
@@ -338,8 +378,16 @@ const SectionHeader = ({
         )}
       </div>
       {link && (
-        <Link to={link} className={`text-xs sm:text-sm font-semibold hover:underline flex items-center shrink-0 whitespace-nowrap ${linkClass}`}>
-          {ctaText || 'Voir tout'} <ChevronRight size={16} />
+        <Link
+          to={link}
+          className={`inline-flex items-center gap-1 px-3.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-xs transition-all shrink-0 whitespace-nowrap ${
+            isLightSurface
+              ? 'bg-orange-50 text-[#FF6B00] border border-orange-200 hover:bg-[#FF6B00] hover:text-white'
+              : 'bg-white text-gray-900 hover:bg-gray-50'
+          }`}
+        >
+          <span>{ctaText || 'Voir plus'}</span>
+          <ChevronRight size={15} />
         </Link>
       )}
     </div>
@@ -378,62 +426,37 @@ const CATEGORY_SUBTITLES: Record<string, string> = {
   "Jouets et Jeux": "Jeux de société, Consoles & Figurines"
 };
 
-const MasonryCategoryCard: React.FC<{ cat: any; index: number }> = ({ cat, index }) => {
+const MasonryCategoryCard: React.FC<{ cat: any; index: number }> = ({ cat }) => {
   const cleanName = cat.name.replace(/^[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]\s*/g, '').trim();
   const Icon = CATEGORY_ICONS[cleanName] || CATEGORY_ICONS[cat.name] || Shirt;
-  const subtitle = CATEGORY_SUBTITLES[cleanName] || CATEGORY_SUBTITLES[cat.name] || "Découvrez la collection";
 
-  // Use uploaded Supabase CDN image, image proxy or high-res local fallback
   const imageUrl = (cat.image && typeof cat.image === 'string' && (cat.image.startsWith('http') || cat.image.startsWith('/api/')))
     ? cat.image
     : (CATEGORY_LOCAL_FALLBACKS[cat.slug] || cat.image || '');
 
   return (
-    <Link 
-      to={`/category/${cat.slug}`} 
-      className="group relative rounded-2xl overflow-hidden border border-gray-100 shadow-[0_2px_10px_rgba(0,0,0,0.06)] hover:shadow-xl hover:border-[#FF6B00]/70 transition-all duration-300 block select-none bg-neutral-900 active:scale-[0.99] aspect-[16/9] sm:aspect-[4/3] lg:aspect-[16/11]"
+    <Link
+      to={`/category/${cat.slug}`}
+      className="group flex flex-col items-center text-center select-none active:scale-[0.97] transition-transform"
     >
-      {/* Background Image with lazy loading and object-cover */}
-      {imageUrl ? (
-        <img 
-          src={imageUrl} 
-          alt={cleanName}
-          loading="lazy"
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
-        />
-      ) : (
-        <div className="absolute inset-0 bg-gradient-to-br from-neutral-900 via-neutral-800 to-orange-950 flex items-center justify-center">
-          <Icon size={48} className="text-orange-500/30" />
-        </div>
-      )}
-
-      {/* Atmospheric Contrast Dark Gradient Overlay (high performance, no backdrop filter) */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent group-hover:via-black/30 transition-colors duration-300 pointer-events-none" />
-
-      {/* Top Floating Badge with Category Icon */}
-      <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex items-center gap-2 pointer-events-none">
-        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-black/60 border border-white/15 text-[#FF6B00] flex items-center justify-center shadow-sm group-hover:bg-[#FF6B00] group-hover:text-white transition-all duration-300">
-          <Icon size={16} className="sm:w-[18px] sm:h-[18px]" />
+      <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 xl:w-44 xl:h-44 rounded-full bg-gradient-to-br from-[#FF7A00] to-[#F68B1E] p-1.5 sm:p-2 shadow-lg group-hover:scale-105 group-hover:shadow-xl transition-all duration-300 flex items-center justify-center">
+        <div className="w-full h-full rounded-full overflow-hidden bg-white flex items-center justify-center relative">
+          {imageUrl ? (
+            <img
+              src={imageUrl}
+              alt={cleanName}
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-110"
+            />
+          ) : (
+            <Icon size={40} className="text-[#FF6B00]" />
+          )}
         </div>
       </div>
-
-      {/* Bottom Content Area: Clear, bold typography and integrated subtle action arrow */}
-      <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 z-10 flex items-end justify-between gap-3 pointer-events-none">
-        <div className="flex flex-col min-w-0 pr-2">
-          <span className="text-xs font-bold text-orange-400 uppercase tracking-wider mb-1 line-clamp-1 drop-shadow-xs">
-            {subtitle}
-          </span>
-          <h3 className="font-black text-white text-lg sm:text-xl lg:text-2xl tracking-tight leading-snug group-hover:text-orange-200 transition-colors drop-shadow-md truncate">
-            {cleanName}
-          </h3>
-        </div>
-
-        {/* Integrated Discreet Arrow Action (replaces the bulky 30% bottom button) */}
-        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/20 group-hover:bg-[#FF6B00] text-white flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-105 group-hover:translate-x-0.5 shadow-sm">
-          <ChevronRight size={18} className="transition-transform group-hover:translate-x-0.5" />
-        </div>
-      </div>
+      <h3 className="text-white text-sm sm:text-base font-bold mt-3 leading-snug line-clamp-2 group-hover:text-orange-200 transition-colors max-w-[170px]">
+        {cleanName}
+      </h3>
     </Link>
   );
 };
@@ -871,28 +894,31 @@ export default function Home() {
         ))}
       </div>
 
-      {/* Categories Section - Premium Pro Design */}
-      <div className="mb-10 sm:mb-16 mt-4">
-        <div className="flex items-end justify-between mb-6 px-2">
-          <div>
-            <div className="flex items-center gap-1.5 mb-1">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FF6B00]">
-                Catalogue ZORANDO
-              </span>
-            </div>
-            <h3 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">Catégories</h3>
-            <p className="text-gray-500 mt-1 text-sm sm:text-base">Explorez nos univers et collections au meilleur prix en Algérie</p>
+      {/* Categories Section - Dark Charcoal Circular Showcase */}
+      <section className="bg-[#4A4A4F] rounded-2xl p-5 sm:p-7 my-6 sm:my-8 shadow-sm">
+        <div className="flex items-center justify-between gap-3 mb-6 sm:mb-7">
+          <div className="min-w-0">
+            <h3 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold text-white tracking-tight">Catégories</h3>
+            <p className="text-white/85 mt-0.5 text-xs sm:text-sm line-clamp-1">
+              Explorez nos univers et collections au meilleur prix en Algérie
+            </p>
           </div>
-          <Link to="/category/all" className="hidden sm:flex items-center text-sm font-bold text-gray-900 hover:text-[#FF6B00] transition-colors">
-            Tout voir <ChevronRight className="w-4 h-4 ml-1" />
+          <Link
+            to="/category/all"
+            className="inline-flex items-center gap-1 bg-white text-gray-900 hover:bg-gray-50 px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold shadow-xs transition shrink-0 whitespace-nowrap"
+          >
+            <span>Voir tout</span>
+            <ChevronRight size={15} />
           </Link>
         </div>
-        
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 px-1 sm:px-0">
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-6 sm:gap-x-6 sm:gap-y-8">
           {loadingCategories && categories.length === 0 ? (
-            // Skeleton loader for categories
-            [...Array(6)].map((_, i) => (
-              <div key={i} className="rounded-2xl bg-gray-100 animate-pulse aspect-[16/9] sm:aspect-[4/3] lg:aspect-[16/11]"></div>
+            [...Array(5)].map((_, i) => (
+              <div key={i} className="flex flex-col items-center gap-3 animate-pulse">
+                <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 xl:w-44 xl:h-44 rounded-full bg-white/15" />
+                <div className="h-3.5 w-24 bg-white/15 rounded" />
+              </div>
             ))
           ) : categories.length === 0 ? (
             <div className="col-span-full bg-white rounded-2xl border border-gray-100 p-8 text-center shadow-xs">
@@ -932,7 +958,7 @@ export default function Home() {
             ))
           )}
         </div>
-      </div>
+      </section>
 
       {/* Brands Section */}
       {(loadingBrands || brands.length > 0) && (
@@ -1040,23 +1066,25 @@ export default function Home() {
             </div>
           ))}
         </div>
-      ) : homeSections.filter(s => s.isVisible).map(section => {
+      ) : homeSections.filter(s => s.isVisible).map((section, visibleIdx) => {
         const cleanTitle = (section.title || '').trim();
         const emojiStr = (section.emoji || '').trim();
         const displayTitle =
           emojiStr && !cleanTitle.includes(emojiStr) ? `${cleanTitle} ${emojiStr}` : cleanTitle;
         const maxItems = Math.max(1, Number(section.maxItems) || 10);
-        const desktopCarousel = section.desktopLayout === 'carousel';
-        const accentStyle = section.accentStyle || 'default';
+        const desktopCarousel = section.desktopLayout !== 'grid';
+        const showcaseTheme = resolveShowcaseTheme(section.accentStyle, visibleIdx, section.type === 'flash_sales');
+        const showcaseClass = getShowcaseContainerClass(showcaseTheme);
 
         if (section.type === 'flash_sales' && promotions.length > 0) {
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <FlashSalesHeader
                 title={cleanTitle || 'Ventes Flash'}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
+                theme={showcaseTheme}
                 link={section.customLink || `/category/all?special_offers=true&title=${encodeURIComponent(cleanTitle || 'Ventes Flash')}`}
               />
               <Suspense fallback={<GridSkeleton />}>
@@ -1072,19 +1100,19 @@ export default function Home() {
         }
         if (section.type === 'best_sellers' && bestSellers.length > 0) {
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <SectionHeader
                 title={displayTitle || "Meilleures Ventes 🏆"}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
-                accentStyle={accentStyle}
+                accentStyle={showcaseTheme}
                 link={section.customLink || `/category/all?sort=top_sales&title=${encodeURIComponent(cleanTitle || 'Meilleures Ventes')}`}
               />
               <Suspense fallback={<GridSkeleton />}>
                 <ProductGrid
                   products={bestSellers.slice(0, maxItems)}
-                  isCarousel={section.isCarouselOnMobile ?? false}
+                  isCarousel={section.isCarouselOnMobile ?? true}
                   desktopCarousel={desktopCarousel}
                 />
               </Suspense>
@@ -1093,19 +1121,19 @@ export default function Home() {
         }
         if (section.type === 'popular' && popularProducts.length > 0) {
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <SectionHeader
                 title={displayTitle || "Produits Populaires 🔥"}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
-                accentStyle={accentStyle}
+                accentStyle={showcaseTheme}
                 link={section.customLink || `/category/all?sort=trending&title=${encodeURIComponent(cleanTitle || 'Produits Populaires')}`}
               />
               <Suspense fallback={<GridSkeleton />}>
                 <ProductGrid
                   products={popularProducts.slice(0, maxItems)}
-                  isCarousel={section.isCarouselOnMobile ?? false}
+                  isCarousel={section.isCarouselOnMobile ?? true}
                   desktopCarousel={desktopCarousel}
                 />
               </Suspense>
@@ -1114,19 +1142,19 @@ export default function Home() {
         }
         if (section.type === 'new' && newProducts.length > 0) {
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <SectionHeader
                 title={displayTitle || "Nouveautés 🆕"}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
-                accentStyle={accentStyle}
+                accentStyle={showcaseTheme}
                 link={section.customLink || `/category/all?sort=newest&title=${encodeURIComponent(cleanTitle || 'Nouveautés')}`}
               />
               <Suspense fallback={<GridSkeleton />}>
                 <ProductGrid
                   products={newProducts.slice(0, maxItems)}
-                  isCarousel={section.isCarouselOnMobile ?? false}
+                  isCarousel={section.isCarouselOnMobile ?? true}
                   desktopCarousel={desktopCarousel}
                 />
               </Suspense>
@@ -1135,19 +1163,19 @@ export default function Home() {
         }
         if (section.type === 'random' && randomProducts.length > 0) {
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <SectionHeader
                 title={displayTitle || "Découverte Aléatoire 🎲"}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
-                accentStyle={accentStyle}
+                accentStyle={showcaseTheme}
                 link={section.customLink || `/category/all?sort=random&title=${encodeURIComponent(cleanTitle || 'Découverte Aléatoire')}`}
               />
               <Suspense fallback={<GridSkeleton />}>
                 <ProductGrid
                   products={randomProducts.slice(0, maxItems)}
-                  isCarousel={section.isCarouselOnMobile ?? false}
+                  isCarousel={section.isCarouselOnMobile ?? true}
                   desktopCarousel={desktopCarousel}
                 />
               </Suspense>
@@ -1186,13 +1214,13 @@ export default function Home() {
 
           const isCarousel = section.isCarouselOnMobile ?? true;
           return (
-            <section key={section.id}>
+            <section key={section.id} className={`rounded-2xl p-3.5 sm:p-5 my-6 sm:my-7 ${showcaseClass}`}>
               <SectionHeader
                 title={displayTitle}
                 subtitle={section.subtitle}
                 badge={section.badge}
                 ctaText={section.ctaText}
-                accentStyle={accentStyle}
+                accentStyle={showcaseTheme}
                 link={link}
               />
               {isSectionLoading ? (

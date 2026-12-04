@@ -12,6 +12,8 @@ import HeroVideo, { HeroVideoConfig } from '../components/HeroVideo';
 import HeroPromoColumn from '../components/HeroPromoColumn';
 import { fetchWithCache, invalidateFetchCache } from '../lib/utils';
 import AppDownloadBanner from '../components/AppDownloadBanner';
+import PromoCampaignBanner from '../components/PromoCampaignBanner';
+import FeaturedBrandsShowcase from '../components/FeaturedBrandsShowcase';
 import catTelephonieImg from '../assets/images/cat_telephonie_1793875329557.jpg';
 import catFashionImg from '../assets/images/cat_mode_fashion_1793875330679.jpg';
 import catBeauteImg from '../assets/images/cat_beaute_sante_1793875331075.jpg';
@@ -894,6 +896,15 @@ export default function Home() {
         ))}
       </div>
 
+      {/* Animated Promotional Campaigns Banner (Real Data & Discounts) */}
+      <PromoCampaignBanner
+        promotions={promotions}
+        newProducts={newProducts}
+        popularProducts={popularProducts}
+        bestSellers={bestSellers}
+        brandsCount={brands.length}
+      />
+
       {/* Categories Section - Dark Charcoal Circular Showcase */}
       <section className="bg-[#4A4A4F] rounded-2xl p-5 sm:p-7 my-6 sm:my-8 shadow-sm">
         <div className="flex items-center justify-between gap-3 mb-6 sm:mb-7">
@@ -1051,6 +1062,11 @@ export default function Home() {
 
       {/* App Download Banner */}
       <AppDownloadBanner />
+
+      {/* Découvrez nos grandes marques (section indépendante) */}
+      {!loadingBrands && brands.length > 0 && (
+        <FeaturedBrandsShowcase brands={brands} />
+      )}
 
       {/* Dynamic Sections */}
       {isInitialLoading ? (

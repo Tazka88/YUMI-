@@ -5,7 +5,7 @@ import { useCartStore, Product } from '../store/cartStore';
 import { formatPrice } from '../utils/formatPrice';
 import { ProductCard } from '../components/ProductCard';
 import SEO from '../components/SEO';
-import { getCategoryWithEmoji, CategoryNameDisplay } from '../components/Layout';
+import { getCategoryWithEmoji, stripCategoryEmoji, getCategoryVectorIcon } from '../components/Layout';
 import Slider from '../components/Slider';
 import { fetchWithCache } from '../lib/utils';
 import { categorySEOData } from '../utils/seoData';
@@ -486,15 +486,16 @@ export default function Category() {
 
         {/* Sidebar Filters */}
         <div className={`w-full md:w-64 shrink-0 transition-all duration-300 ${showMobileFilters ? 'block' : 'hidden md:block'}`}>
-          <div className="bg-white p-4 rounded-lg shadow-sm mb-4">
-            <h3 className="font-bold text-lg mb-4 border-b pb-2">Catégories</h3>
-            <ul className="space-y-2">
-              <li>
+          <div className="bg-white p-4 rounded-2xl border border-neutral-200/80 shadow-xs mb-4">
+            <h3 className="font-bold text-[15px] text-neutral-900 mb-3 pb-2.5 border-b border-neutral-100">Catégories</h3>
+            <ul className="divide-y divide-neutral-100">
+              <li className="pb-1.5">
                 <Link 
                   to="/category/all" 
-                  className={`block font-medium ${slug === 'all' && !searchQuery ? 'text-orange-500' : 'text-gray-700 hover:text-orange-500'}`}
+                  className={`min-h-[42px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm font-semibold transition-colors ${slug === 'all' && !searchQuery ? 'bg-orange-50 text-[#FF6A00]' : 'text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900'}`}
                 >
-                  Toutes les catégories
+                  <Layers size={16} strokeWidth={1.75} className={slug === 'all' && !searchQuery ? 'text-[#FF6A00]' : 'text-neutral-400'} />
+                  <span>Toutes les catégories</span>
                 </Link>
               </li>
               {categories.map(cat => {
@@ -503,17 +504,22 @@ export default function Category() {
                   s.slug === slug || 
                   s.sub_subcategories?.some((ss: any) => ss.slug === slug || ss.sub_sub_subcategories?.some((sss: any) => sss.slug === slug))
                 );
+                const CatIcon = getCategoryVectorIcon(cat.name);
+                const cleanCatName = stripCategoryEmoji(cat.name);
 
                 return (
-                  <li key={cat.id}>
+                  <li key={cat.id} className="py-1">
                     <Link 
                       to={`/category/${cat.slug}`} 
-                      className={`block font-bold text-[15px] ${isCatActive ? 'text-orange-500' : 'text-gray-800 hover:text-orange-500'}`}
+                      className={`min-h-[42px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[14px] transition-colors ${isCatActive ? 'bg-orange-50 text-[#FF6A00] font-bold' : hasActiveDescendant ? 'text-neutral-950 font-bold' : 'text-neutral-800 font-semibold hover:bg-neutral-50'}`}
                     >
-                      <CategoryNameDisplay name={cat.name} />
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isCatActive || hasActiveDescendant ? 'bg-[#FF6A00] text-white' : 'bg-neutral-100 text-neutral-600'}`}>
+                        <CatIcon size={14} strokeWidth={1.75} />
+                      </span>
+                      <span className="truncate">{cleanCatName}</span>
                     </Link>
                     {(isCatActive || hasActiveDescendant) && cat.subcategories && cat.subcategories.length > 0 && (
-                      <ul className="pl-3 mt-1.5 space-y-1 border-l-2 border-orange-100">
+                      <ul className="pl-3 mt-1.5 mb-1 space-y-0.5 divide-y divide-neutral-100/80">
                         {cat.subcategories.map((sub: any) => {
                           const isSubActive = slug === sub.slug && searchParams.get('sub') === 'true';
                           const hasActiveSubSub = sub.sub_subcategories?.some((ss: any) => 
@@ -522,15 +528,15 @@ export default function Category() {
                           );
 
                           return (
-                            <li key={sub.id}>
+                            <li key={sub.id} className="pt-0.5">
                               <Link 
                                 to={`/category/${sub.slug}?sub=true`} 
-                                className={`block font-semibold text-[14px] ${isSubActive ? 'text-orange-500' : 'text-gray-700 hover:text-orange-500'}`}
+                                className={`min-h-[38px] flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13.5px] transition-colors ${isSubActive ? 'text-[#FF6A00] font-semibold bg-orange-50/60' : 'text-neutral-700 font-medium hover:text-[#FF6A00] hover:bg-neutral-50'}`}
                               >
-                                <CategoryNameDisplay name={sub.name} />
+                                <span className="truncate">{stripCategoryEmoji(sub.name)}</span>
                               </Link>
                               {(isSubActive || hasActiveSubSub) && sub.sub_subcategories && sub.sub_subcategories.length > 0 && (
-                                <ul className="pl-3 mt-1 space-y-1 border-l border-orange-100">
+                                <ul className="pl-3 mt-0.5 mb-1 space-y-0.5">
                                   {sub.sub_subcategories.map((ssub: any) => {
                                     const isSubSubActive = slug === ssub.slug && searchParams.get('subsub') === 'true';
                                     const hasActiveL4 = ssub.sub_sub_subcategories?.some((sss: any) => sss.slug === slug);
@@ -539,19 +545,19 @@ export default function Category() {
                                       <li key={ssub.id}>
                                         <Link 
                                           to={`/category/${ssub.slug}?subsub=true`} 
-                                          className={`block text-[13px] font-medium ${isSubSubActive ? 'text-orange-500 font-semibold' : 'text-gray-600 hover:text-orange-500'}`}
+                                          className={`block px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors ${isSubSubActive ? 'text-[#FF6A00] font-semibold bg-orange-50/50' : 'text-neutral-600 hover:text-[#FF6A00] hover:bg-neutral-50'}`}
                                         >
-                                          <CategoryNameDisplay name={ssub.name} />
+                                          {stripCategoryEmoji(ssub.name)}
                                         </Link>
                                         {(isSubSubActive || hasActiveL4) && ssub.sub_sub_subcategories && ssub.sub_sub_subcategories.length > 0 && (
-                                          <ul className="pl-3 mt-1 space-y-1 border-l border-orange-100">
+                                          <ul className="pl-3 mt-0.5 space-y-0.5">
                                             {ssub.sub_sub_subcategories.map((sss: any) => (
                                               <li key={sss.id}>
                                                 <Link 
                                                   to={`/category/${sss.slug}?level4=true`} 
-                                                  className={`block text-[12px] ${slug === sss.slug && searchParams.get('level4') === 'true' ? 'text-orange-500 font-bold' : 'text-gray-500 hover:text-orange-500'}`}
+                                                  className={`block px-2.5 py-1 rounded-md text-[12px] transition-colors ${slug === sss.slug && searchParams.get('level4') === 'true' ? 'text-[#FF6A00] font-semibold' : 'text-neutral-500 hover:text-[#FF6A00]'}`}
                                                 >
-                                                  {sss.name}
+                                                  {stripCategoryEmoji(sss.name)}
                                                 </Link>
                                               </li>
                                             ))}

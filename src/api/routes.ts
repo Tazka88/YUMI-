@@ -787,6 +787,10 @@ router.get('/robots.txt', (req, res) => {
 Allow: /
 Disallow: /admin/
 Disallow: /admin-7xK9pL2q/
+Disallow: /cart
+Disallow: /checkout
+Disallow: /account/
+Disallow: /auth/
 
 User-agent: facebookexternalhit
 Allow: /

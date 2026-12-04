@@ -7,7 +7,24 @@ import fs from 'fs';
 import { sql, safeSsrQuery } from './src/db/setup.js';
 import { categorySEOData } from './src/utils/seoData.js';
 import { formatSeoTitle } from './src/utils/seoTitle.js';
-import { buildProductSchema, buildBreadcrumbSchema, buildBlogSchema } from './src/lib/schemaUtils.js';
+import {
+  buildProductSchema,
+  buildBreadcrumbSchema,
+  buildBlogSchema,
+  buildCollectionBrandSchema,
+  buildFAQPageSchema,
+  buildOrganizationSchema
+} from './src/lib/schemaUtils.js';
+import {
+  isNinjaBrandSlug,
+  getNinjaProductSeoProfile,
+  normalizeProductFeatures,
+  NINJA_BRAND_SEO,
+  NINJA_CATEGORY_SEO,
+  NINJA_AIRFRYER_COMPARISON_SPECS,
+  NINJA_BRAND_BLOGS,
+  NINJA_BRAND_FAQ
+} from './src/utils/ninjaSeo.js';
 
 // Prevent Node.js process crashes on unhandled socket errors / DB timeouts
 process.on('unhandledRejection', (reason: any) => {
@@ -296,6 +313,7 @@ const escapeHtml = (str: any): string => {
     '/brands/anker': '/brands/accessoires-anker-algerie',
     '/brands/enzo': '/brands/coiffure-enzo-algerie',
     '/brands/karcher': '/brands/nettoyage-karcher-algerie',
+    '/brands/ninja': '/brands/cuisine-ninja-algerie',
     '/blog/hoco-power-bank-en-algerie-guide-complet-prix-et-avis-2026': '/blog'
   };
 
@@ -428,7 +446,7 @@ app.get('*', async (req, res, next) => {
 
       if (categorySlug) {
         try {
-          const [brand] = await sql`SELECT id, name, slug FROM brands WHERE slug = ${slug}`;
+          const [brand] = await sql`SELECT id, name, slug, image FROM brands WHERE slug = ${slug}`;
           
           let cat = null;
           let catLevel = '';
@@ -444,67 +462,126 @@ app.get('*', async (req, res, next) => {
           }
           
           if (brand && cat) {
+            const isNinjaBrand = isNinjaBrandSlug(slug);
+            const ninjaCat = isNinjaBrand ? NINJA_CATEGORY_SEO[cat.slug] : null;
             const catName = cat.name;
-            title = `${catName} ${brand.name} en Algérie`;
-            description = `Découvrez la gamme de ${catName.toLowerCase()} ${brand.name} disponibles chez ZORANDO. Prix compétitifs, livraison dans les 58 wilayas et paiement à la livraison.`;
+            title = ninjaCat ? ninjaCat.title : `${catName} ${brand.name} en Algérie`;
+            description = ninjaCat
+              ? ninjaCat.description
+              : `Découvrez la gamme de ${catName.toLowerCase()} ${brand.name} disponibles chez ZORANDO. Prix compétitifs, livraison dans les 58 wilayas et paiement à la livraison.`;
             ogUrl = `${baseUrl}${req.path}`;
+            if (brand.image && typeof brand.image === 'string' && !brand.image.startsWith('data:image')) {
+              ogImage = brand.image.startsWith('/') ? `${baseUrl}${brand.image}` : brand.image;
+            }
             
             const products = catLevel === 'category_id' 
-              ? await sql`SELECT p.name, p.slug, p.price, p.promo_price, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.category_id = ${cat.id} AND p.is_active = true LIMIT 50`
+              ? await sql`SELECT p.id, p.name, p.slug, p.price, p.promo_price, p.promo_price_start_date, p.promo_price_end_date, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '/api/images/products/' || p.id || '/image/' || p.slug || '.webp' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.category_id = ${cat.id} AND p.is_active = true LIMIT 50`
               : catLevel === 'subcategory_id' 
-              ? await sql`SELECT p.name, p.slug, p.price, p.promo_price, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.subcategory_id = ${cat.id} AND p.is_active = true LIMIT 50`
-              : await sql`SELECT p.name, p.slug, p.price, p.promo_price, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.sub_subcategory_id = ${cat.id} AND p.is_active = true LIMIT 50`;
+              ? await sql`SELECT p.id, p.name, p.slug, p.price, p.promo_price, p.promo_price_start_date, p.promo_price_end_date, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '/api/images/products/' || p.id || '/image/' || p.slug || '.webp' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.subcategory_id = ${cat.id} AND p.is_active = true LIMIT 50`
+              : await sql`SELECT p.id, p.name, p.slug, p.price, p.promo_price, p.promo_price_start_date, p.promo_price_end_date, p.stock, p.sku, CASE WHEN p.image LIKE 'data:image/%' THEN '/api/images/products/' || p.id || '/image/' || p.slug || '.webp' ELSE p.image END as image FROM products p WHERE p.brand_id = ${brand.id} AND p.sub_subcategory_id = ${cat.id} AND p.is_active = true LIMIT 50`;
             
             let productsHtml = products.map((p: any) => `
               <div>
-                <h3><a href="/product/${p.slug}">${p.name}</a></h3>
+                <h3><a href="/product/${p.slug}">${escapeHtml(p.name)}</a></h3>
                 <p>Prix : ${p.promo_price || p.price} DZD</p>
                 ${p.stock > 0 ? '<p>En stock</p>' : '<p>Rupture de stock</p>'}
               </div>
             `).join('');
 
-            const breadcrumbJson = {
+            const breadcrumbJson: any = {
               "@context": "https://schema.org",
               "@type": "BreadcrumbList",
               "itemListElement": [
                 { "@type": "ListItem", "position": 1, "name": "Accueil", "item": `${baseUrl}/` },
                 { "@type": "ListItem", "position": 2, "name": "Marques", "item": `${baseUrl}/brands` },
-                { "@type": "ListItem", "position": 3, "name": brand.name, "item": `${baseUrl}/brands/${slug}` },
+                { "@type": "ListItem", "position": 3, "name": isNinjaBrand ? 'Ninja' : brand.name, "item": `${baseUrl}/brands/${slug}` },
                 { "@type": "ListItem", "position": 4, "name": cat.name, "item": `${baseUrl}${req.path}` }
               ]
             };
 
-            headHtml += `\n<script type="application/ld+json">${JSON.stringify(breadcrumbJson)}</script>`;
+            if (isNinjaBrand && ninjaCat) {
+              const collectionSchema = buildCollectionBrandSchema({
+                name: ninjaCat.h1,
+                description: ninjaCat.description,
+                url: `${baseUrl}${req.path}`,
+                brandName: 'Ninja',
+                products,
+                baseUrl
+              });
+              const orgSchema = buildOrganizationSchema(baseUrl);
+              const faqSchema = buildFAQPageSchema(ninjaCat.faq);
+              const graph = [breadcrumbJson, collectionSchema, orgSchema, faqSchema]
+                .filter(Boolean)
+                .map((item: any) => {
+                  const copy = { ...item };
+                  delete copy['@context'];
+                  return copy;
+                });
+              headHtml += `\n<script id="zorando-ssr-schema" type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>`;
 
-            seoHtml = `
-            <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 prose prose-sm max-w-none text-gray-700">
-              <h1>${catName} ${brand.name} en Algérie</h1>
-              <p>Vous recherchez un(e) ${catName.toLowerCase()} ${brand.name} en Algérie ? ZORANDO vous propose une sélection de ${catName.toLowerCase()} ${brand.name} pour répondre à différents besoins et budgets. Retrouvez des modèles variés et performants selon vos attentes.</p>
-              <p>Comparez facilement les ${catName.toLowerCase()} ${brand.name} disponibles : caractéristiques, fonctionnalités et spécificités techniques. Chaque fiche produit présente les informations essentielles pour vous aider à choisir le modèle adapté à votre utilisation.</p>
-              <p>Commandez votre ${catName.toLowerCase()} ${brand.name} en ligne sur ZORANDO et profitez de prix compétitifs, de la livraison dans les 58 wilayas d'Algérie et du paiement à la livraison.</p>
-              
-              ${productsHtml}
-              
-              <h2>Quel(le) ${catName.toLowerCase()} ${brand.name} choisir ?</h2>
-              <p>Le choix dépend avant tout de votre utilisation quotidienne. Selon vos besoins spécifiques et votre budget, vous trouverez le modèle idéal parmi notre sélection.</p>
-              
-              <h2>Les ${catName.toLowerCase()} ${brand.name} disponibles chez ZORANDO</h2>
-              <p>Comparer les modèles est essentiel pour trouver le bon équilibre entre performances et prix. Parcourez les fiches produits ci-dessus pour découvrir les détails techniques de chaque modèle.</p>
-              
-              <h2>FAQ – ${catName} ${brand.name}</h2>
-              <h3>Quel est le meilleur choix de ${catName.toLowerCase()} ${brand.name} ?</h3>
-              <p>Le meilleur choix dépend de l'utilisation que vous souhaitez en faire. Nous vous recommandons de consulter les caractéristiques détaillées sur chaque fiche produit pour faire un choix éclairé.</p>
-              
-              <h3>Quel est le prix d'un(e) ${catName.toLowerCase()} ${brand.name} en Algérie ?</h3>
-              <p>Le prix varie selon le modèle et ses fonctionnalités. ZORANDO affiche le prix actuel et promotionnel directement sur chaque fiche produit afin de vous permettre de comparer facilement les modèles ${brand.name} disponibles.</p>
-              
-              <h3>Les ${catName.toLowerCase()} ${brand.name} sont-ils/elles disponibles avec livraison en Algérie ?</h3>
-              <p>Oui. Les ${catName.toLowerCase()} ${brand.name} disponibles sur ZORANDO peuvent être commandés en ligne avec livraison à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
-              
-              <h2>Pourquoi acheter un(e) ${catName.toLowerCase()} ${brand.name} chez ZORANDO ?</h2>
-              <p>ZORANDO vous permet de comparer plusieurs modèles de ${catName.toLowerCase()} ${brand.name} selon leurs spécificités. Consultez les caractéristiques et le prix de chaque modèle avant de passer commande. La livraison est disponible dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
-            </div>
-            `;
+              const prodById = new Map<number, any>();
+              products.forEach((p: any) => prodById.set(Number(p.id), p));
+              const ninjaComparisonHtml = cat.slug === 'air-fryers' ? `
+                <h2>Comparatif des Air Fryers Ninja sur Zorando</h2>
+                <table>
+                  <thead><tr><th>Modèle</th><th>Référence</th><th>Capacité</th><th>Puissance</th><th>Configuration</th><th>Prix DZD</th><th>Stock</th></tr></thead>
+                  <tbody>
+                    ${NINJA_AIRFRYER_COMPARISON_SPECS.map((spec) => {
+                      const lp = prodById.get(spec.productId);
+                      const priceVal = lp ? `${lp.promo_price || lp.price} DZD` : 'Voir fiche';
+                      const stockVal = lp ? (Number(lp.stock) > 0 ? `En stock (${lp.stock})` : 'Rupture') : 'Voir fiche';
+                      return `<tr><td><a href="/product/${spec.slug}">${escapeHtml(spec.modelName)}</a></td><td>${escapeHtml(spec.reference)}</td><td>${escapeHtml(spec.capacity)}</td><td>${escapeHtml(spec.power)}</td><td>${escapeHtml(spec.configuration)}</td><td>${escapeHtml(priceVal)}</td><td>${escapeHtml(stockVal)}</td></tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>` : '';
+
+              seoHtml = `
+              <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 prose prose-sm max-w-none text-gray-700">
+                <h1>${escapeHtml(ninjaCat.h1)}</h1>
+                <p>${escapeHtml(ninjaCat.intro)}</p>
+                <p>${escapeHtml(NINJA_BRAND_SEO.disclaimer)}</p>
+                ${productsHtml}
+                ${ninjaComparisonHtml}
+                <h2>${escapeHtml(ninjaCat.guideTitle)}</h2>
+                ${ninjaCat.guideBody.map(p => `<p>${escapeHtml(p)}</p>`).join('')}
+                <h2>FAQ – ${escapeHtml(catName)} Ninja en Algérie</h2>
+                ${ninjaCat.faq.map(f => `<h3>${escapeHtml(f.q)}</h3><p>${escapeHtml(f.a)}</p>`).join('')}
+                <p><a href="/brands/${slug}">Voir tous les appareils Ninja sur Zorando</a></p>
+              </div>
+              `;
+            } else {
+              headHtml += `\n<script id="zorando-ssr-schema" type="application/ld+json">${JSON.stringify(breadcrumbJson)}</script>`;
+
+              seoHtml = `
+              <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 prose prose-sm max-w-none text-gray-700">
+                <h1>${catName} ${brand.name} en Algérie</h1>
+                <p>Vous recherchez un(e) ${catName.toLowerCase()} ${brand.name} en Algérie ? ZORANDO vous propose une sélection de ${catName.toLowerCase()} ${brand.name} pour répondre à différents besoins et budgets. Retrouvez des modèles variés et performants selon vos attentes.</p>
+                <p>Comparez facilement les ${catName.toLowerCase()} ${brand.name} disponibles : caractéristiques, fonctionnalités et spécificités techniques. Chaque fiche produit présente les informations essentielles pour vous aider à choisir le modèle adapté à votre utilisation.</p>
+                <p>Commandez votre ${catName.toLowerCase()} ${brand.name} en ligne sur ZORANDO et profitez de prix compétitifs, de la livraison dans les 58 wilayas d'Algérie et du paiement à la livraison.</p>
+                
+                ${productsHtml}
+                
+                <h2>Quel(le) ${catName.toLowerCase()} ${brand.name} choisir ?</h2>
+                <p>Le choix dépend avant tout de votre utilisation quotidienne. Selon vos besoins spécifiques et votre budget, vous trouverez le modèle idéal parmi notre sélection.</p>
+                
+                <h2>Les ${catName.toLowerCase()} ${brand.name} disponibles chez ZORANDO</h2>
+                <p>Comparer les modèles est essentiel pour trouver le bon équilibre entre performances et prix. Parcourez les fiches produits ci-dessus pour découvrir les détails techniques de chaque modèle.</p>
+                
+                <h2>FAQ – ${catName} ${brand.name}</h2>
+                <h3>Quel est le meilleur choix de ${catName.toLowerCase()} ${brand.name} ?</h3>
+                <p>Le meilleur choix dépend de l'utilisation que vous souhaitez en faire. Nous vous recommandons de consulter les caractéristiques détaillées sur chaque fiche produit pour faire un choix éclairé.</p>
+                
+                <h3>Quel est le prix d'un(e) ${catName.toLowerCase()} ${brand.name} en Algérie ?</h3>
+                <p>Le prix varie selon le modèle et ses fonctionnalités. ZORANDO affiche le prix actuel et promotionnel directement sur chaque fiche produit afin de vous permettre de comparer facilement les modèles ${brand.name} disponibles.</p>
+                
+                <h3>Les ${catName.toLowerCase()} ${brand.name} sont-ils/elles disponibles avec livraison en Algérie ?</h3>
+                <p>Oui. Les ${catName.toLowerCase()} ${brand.name} disponibles sur ZORANDO peuvent être commandés en ligne avec livraison à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
+                
+                <h2>Pourquoi acheter un(e) ${catName.toLowerCase()} ${brand.name} chez ZORANDO ?</h2>
+                <p>ZORANDO vous permet de comparer plusieurs modèles de ${catName.toLowerCase()} ${brand.name} selon leurs spécificités. Consultez les caractéristiques et le prix de chaque modèle avant de passer commande. La livraison est disponible dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
+              </div>
+              `;
+            }
           } else {
              isNotFound = true;
           }
@@ -513,140 +590,219 @@ app.get('*', async (req, res, next) => {
         try {
           const [brand] = await sql`SELECT id, name, description, seo_title, seo_description, h1_title, seo_content, image FROM brands WHERE slug = ${slug}`;
           if (brand) {
-            title = brand.seo_title || `${brand.name} en Algérie | Produits & Prix | ZORANDO`;
-            description = brand.seo_description ? cleanForSEO(brand.seo_description) : (brand.description ? cleanForSEO(brand.description, 160) : `Découvrez tous les produits de la marque ${brand.name} sur ZORANDO. Prix compétitifs et livraison dans les 58 wilayas.`);
-            const products = await sql`SELECT name, slug, price, promo_price, stock FROM products WHERE brand_id = ${brand.id} AND is_active = true LIMIT 100`;
+            const isNinjaBrand = isNinjaBrandSlug(slug);
+            title = isNinjaBrand ? NINJA_BRAND_SEO.title : (brand.seo_title || `${brand.name} en Algérie | Produits & Prix | ZORANDO`);
+            description = isNinjaBrand
+              ? NINJA_BRAND_SEO.description
+              : (brand.seo_description ? cleanForSEO(brand.seo_description) : (brand.description ? cleanForSEO(brand.description, 160) : `Découvrez tous les produits de la marque ${brand.name} sur ZORANDO. Prix compétitifs et livraison dans les 58 wilayas.`));
+            if (brand.image && typeof brand.image === 'string' && !brand.image.startsWith('data:image')) {
+              ogImage = brand.image.startsWith('/') ? `${baseUrl}${brand.image}` : brand.image;
+            }
+
+            const products = await sql`SELECT id, name, slug, price, promo_price, promo_price_start_date, promo_price_end_date, stock, sku, CASE WHEN image LIKE 'data:image/%' THEN '/api/images/products/' || id || '/image/' || slug || '.webp' ELSE image END as image FROM products WHERE brand_id = ${brand.id} AND is_active = true LIMIT 100`;
             
-            const breadcrumbJson = {
+            const breadcrumbJson: any = {
               "@context": "https://schema.org",
               "@type": "BreadcrumbList",
               "itemListElement": [
                 { "@type": "ListItem", "position": 1, "name": "Accueil", "item": `${baseUrl}/` },
                 { "@type": "ListItem", "position": 2, "name": "Marques", "item": `${baseUrl}/brands` },
-                { "@type": "ListItem", "position": 3, "name": brand.name, "item": `${baseUrl}/brands/${slug}` }
+                { "@type": "ListItem", "position": 3, "name": isNinjaBrand ? 'Ninja' : brand.name, "item": `${baseUrl}/brands/${slug}` }
               ]
             };
 
-            const brandJson = {
+            const brandJson: any = {
               "@context": "https://schema.org",
               "@type": "Brand",
-              "name": brand.name,
+              "name": isNinjaBrand ? 'Ninja' : brand.name,
               "url": `${baseUrl}/brands/${slug}`,
-              "logo": brand.image || undefined
+              "logo": ogImage || undefined
             };
 
-            headHtml += `\n<script type="application/ld+json">${JSON.stringify(breadcrumbJson)}</script>`;
-            headHtml += `\n<script type="application/ld+json">${JSON.stringify(brandJson)}</script>`;
+            if (isNinjaBrand) {
+              const collectionSchema = buildCollectionBrandSchema({
+                name: NINJA_BRAND_SEO.h1,
+                description: NINJA_BRAND_SEO.description,
+                url: `${baseUrl}/brands/${slug}`,
+                brandName: 'Ninja',
+                products,
+                baseUrl
+              });
+              const orgSchema = buildOrganizationSchema(baseUrl);
+              const faqSchema = buildFAQPageSchema(NINJA_BRAND_FAQ);
+              const graph = [breadcrumbJson, brandJson, collectionSchema, orgSchema, faqSchema]
+                .filter(Boolean)
+                .map((item: any) => {
+                  const copy = { ...item };
+                  delete copy['@context'];
+                  return copy;
+                });
+              headHtml += `\n<script id="zorando-ssr-schema" type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@graph": graph })}</script>`;
 
-            if (slug === 'electromenager-robuste-algerie') {
-              const faqJson = {
-                "@context": "https://schema.org",
-                "@type": "FAQPage",
-                "mainEntity": [
-                  {
-                    "@type": "Question",
-                    "name": "Quels sont les meilleurs appareils électroménagers ROBUSTE en Algérie ?",
-                    "acceptedAnswer": {
-                      "@type": "Answer",
-                      "text": "Parmi les appareils ROBUSTE les plus plébiscités en Algérie figurent la machine à café Expresso Roma (15 bars), la friteuse sans huile Airfryer AF10 10L à double résistance et fenêtre tactile, le robot pétrin PRO MAX pour les pâtes traditionnelles, et le nettoyeur de taches vapeur Proclean 4-en-1."
-                    }
-                  },
-                  {
-                    "@type": "Question",
-                    "name": "Quel est le prix des appareils ROBUSTE chez ZORANDO en Algérie ?",
-                    "acceptedAnswer": {
-                      "@type": "Answer",
-                      "text": "Les prix des produits ROBUSTE débutent dès 3 300 DZD pour les petits appareils (cafetières compactes, batteurs, presse-agrumes) et vont jusqu'à 24 000 - 25 500 DZD pour les modèles professionnels comme l'Airfryer AF10 10L ou le nettoyeur vapeur Proclean. Tous les prix sont affichés en Dinars Algériens (DZD) avec promotions régulières."
-                    }
-                  },
-                  {
-                    "@type": "Question",
-                    "name": "Le robot pétrin ROBUSTE est-il adapté pour le pain maison et la Kesra algérienne ?",
-                    "acceptedAnswer": {
-                      "@type": "Answer",
-                      "text": "Oui, le robot pétrin Robuste PRO MAX est équipé d'un moteur robuste à transmission renforcée et d'un bol inox grande capacité, spécialement adapté au pétrissage des pâtes lourdes traditionnelles comme la Kesra, le Khobz Dar et les pâtes à pizza."
-                    }
-                  },
-                  {
-                    "@type": "Question",
-                    "name": "Les appareils ROBUSTE sont-ils garantis et livrés dans les 58 wilayas ?",
-                    "acceptedAnswer": {
-                      "@type": "Answer",
-                      "text": "Absolument. Tous les produits ROBUSTE commandés sur ZORANDO sont 100% originaux et couverts par une garantie officielle. La livraison est assurée rapidement à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison après inspection de votre colis."
-                    }
-                  }
-                ]
-              };
-              headHtml += `\n<script type="application/ld+json">${JSON.stringify(faqJson)}</script>`;
-            }
+              const prodById = new Map<number, any>();
+              products.forEach((p: any) => prodById.set(Number(p.id), p));
+              const ninjaProductsHtml = products.map((p: any) => `
+                <li>
+                  <a href="/product/${p.slug}">${escapeHtml(p.name)}</a> - ${p.promo_price || p.price} DZD
+                  ${Number(p.stock) > 0 ? `(En stock : ${p.stock})` : '(Rupture de stock)'}
+                </li>
+              `).join('');
+              const ninjaComparisonHtml = `
+                <h2>Comparatif des Air Fryers Ninja sur Zorando</h2>
+                <table>
+                  <thead><tr><th>Modèle</th><th>Référence</th><th>Capacité</th><th>Puissance</th><th>Configuration</th><th>Programmes</th><th>Prix DZD</th><th>Stock</th></tr></thead>
+                  <tbody>
+                    ${NINJA_AIRFRYER_COMPARISON_SPECS.map((spec) => {
+                      const lp = prodById.get(spec.productId);
+                      const priceVal = lp ? `${lp.promo_price || lp.price} DZD` : 'Voir fiche';
+                      const stockVal = lp ? (Number(lp.stock) > 0 ? `En stock (${lp.stock})` : 'Rupture') : 'Voir fiche';
+                      return `<tr><td><a href="/product/${spec.slug}">${escapeHtml(spec.modelName)}</a></td><td>${escapeHtml(spec.reference)}</td><td>${escapeHtml(spec.capacity)}</td><td>${escapeHtml(spec.power)}</td><td>${escapeHtml(spec.configuration)}</td><td>${escapeHtml(spec.programs)}</td><td>${escapeHtml(priceVal)}</td><td>${escapeHtml(stockVal)}</td></tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              `;
 
-            let productsHtml = products.map((p: any) => `
-              <li>
-                <a href="/product/${p.slug}">${p.name}</a> - ${p.promo_price || p.price} DZD
-                ${p.stock > 0 ? '(En stock)' : '(Rupture)'}
-              </li>
-            `).join('');
+              seoHtml = `
+              <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 prose prose-sm max-w-none text-gray-700">
+                <h1>${escapeHtml(NINJA_BRAND_SEO.h1)}</h1>
+                <p>${escapeHtml(NINJA_BRAND_SEO.heroSubtitle)}</p>
+                <p><em>${escapeHtml(NINJA_BRAND_SEO.disclaimer)}</em></p>
+                <h2>Catégories Ninja disponibles</h2>
+                <ul>
+                  <li><a href="/brands/${slug}/air-fryers">Air Fryers Ninja en Algérie</a></li>
+                  <li><a href="/brands/${slug}/bouilloires">Bouilloires électriques Ninja en Algérie</a></li>
+                </ul>
+                <h2>Tous les appareils Ninja sur Zorando</h2>
+                <ul>${ninjaProductsHtml}</ul>
+                ${ninjaComparisonHtml}
+                <h2>Pourquoi commander sur Zorando ?</h2>
+                <ul>
+                  <li>Livraison dans les 58 wilayas d’Algérie (domicile ou point relais).</li>
+                  <li>Paiement en espèces à la livraison après confirmation téléphonique.</li>
+                  <li>Prix en dinars algériens (DZD) et retours sous 7 jours en cas de défaut ou de non-conformité.</li>
+                </ul>
+                <h2>Guides d’achat et tests Ninja</h2>
+                <ul>
+                  ${NINJA_BRAND_BLOGS.map(b => `<li><a href="/blog/${b.slug}">${escapeHtml(b.title)}</a> — ${escapeHtml(b.excerpt)}</li>`).join('')}
+                </ul>
+                <h2>Foire Aux Questions – Appareils Ninja en Algérie</h2>
+                ${NINJA_BRAND_FAQ.map(f => `<h3>${escapeHtml(f.q)}</h3><p>${escapeHtml(f.a)}</p>`).join('')}
+              </div>
+              `;
+            } else {
+              headHtml += `\n<script id="zorando-ssr-schema" type="application/ld+json">${JSON.stringify(breadcrumbJson)}</script>`;
+              headHtml += `\n<script type="application/ld+json">${JSON.stringify(brandJson)}</script>`;
 
-            const brandH1 = brand.h1_title || `${brand.name} en Algérie`;
-            const brandContent = brand.seo_content || `<p>${description}</p>`;
+              if (slug === 'electromenager-robuste-algerie') {
+                const faqJson = {
+                  "@context": "https://schema.org",
+                  "@type": "FAQPage",
+                  "mainEntity": [
+                    {
+                      "@type": "Question",
+                      "name": "Quels sont les meilleurs appareils électroménagers ROBUSTE en Algérie ?",
+                      "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Parmi les appareils ROBUSTE les plus plébiscités en Algérie figurent la machine à café Expresso Roma (15 bars), la friteuse sans huile Airfryer AF10 10L à double résistance et fenêtre tactile, le robot pétrin PRO MAX pour les pâtes traditionnelles, et le nettoyeur de taches vapeur Proclean 4-en-1."
+                      }
+                    },
+                    {
+                      "@type": "Question",
+                      "name": "Quel est le prix des appareils ROBUSTE chez ZORANDO en Algérie ?",
+                      "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Les prix des produits ROBUSTE débutent dès 3 300 DZD pour les petits appareils (cafetières compactes, batteurs, presse-agrumes) et vont jusqu'à 24 000 - 25 500 DZD pour les modèles professionnels comme l'Airfryer AF10 10L ou le nettoyeur vapeur Proclean. Tous les prix sont affichés en Dinars Algériens (DZD) avec promotions régulières."
+                      }
+                    },
+                    {
+                      "@type": "Question",
+                      "name": "Le robot pétrin ROBUSTE est-il adapté pour le pain maison et la Kesra algérienne ?",
+                      "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Oui, le robot pétrin Robuste PRO MAX est équipé d'un moteur robuste à transmission renforcée et d'un bol inox grande capacité, spécialement adapté au pétrissage des pâtes lourdes traditionnelles comme la Kesra, le Khobz Dar et les pâtes à pizza."
+                      }
+                    },
+                    {
+                      "@type": "Question",
+                      "name": "Les appareils ROBUSTE sont-ils garantis et livrés dans les 58 wilayas ?",
+                      "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Absolument. Tous les produits ROBUSTE commandés sur ZORANDO sont 100% originaux et couverts par une garantie officielle. La livraison est assurée rapidement à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison après inspection de votre colis."
+                      }
+                    }
+                  ]
+                };
+                headHtml += `\n<script type="application/ld+json">${JSON.stringify(faqJson)}</script>`;
+              }
 
-            let faqSectionHtml = '';
-            if (slug === 'electromenager-robuste-algerie') {
-              faqSectionHtml = `
-              <h2>Foire Aux Questions – Marque ROBUSTE en Algérie</h2>
-              <h3>Quels sont les meilleurs appareils électroménagers ROBUSTE en Algérie ?</h3>
-              <p>Parmi les appareils ROBUSTE les plus plébiscités en Algérie figurent la machine à café Expresso Roma (15 bars), la friteuse sans huile Airfryer AF10 10L à double résistance et fenêtre tactile, le robot pétrin PRO MAX pour les pâtes traditionnelles, et le nettoyeur de taches vapeur Proclean 4-en-1.</p>
-              <h3>Quel est le prix des appareils ROBUSTE chez ZORANDO en Algérie ?</h3>
-              <p>Les prix des produits ROBUSTE débutent dès 3 300 DZD pour les petits appareils (cafetières compactes, batteurs, presse-agrumes) et vont jusqu'à 24 000 - 25 500 DZD pour les modèles professionnels comme l'Airfryer AF10 10L ou le nettoyeur vapeur Proclean.</p>
-              <h3>Le robot pétrin ROBUSTE est-il adapté pour le pain maison et la Kesra algérienne ?</h3>
-              <p>Oui, le robot pétrin Robuste PRO MAX est équipé d'un moteur robuste à transmission renforcée et d'un bol inox grande capacité, spécialement adapté au pétrissage des pâtes lourdes traditionnelles comme la Kesra, le Khobz Dar et les pâtes à pizza.</p>
-              <h3>Les appareils ROBUSTE sont-ils garantis et livrés dans les 58 wilayas ?</h3>
-              <p>Absolument. Tous les produits ROBUSTE commandés sur ZORANDO sont 100% originaux et couverts par une garantie officielle. La livraison est assurée rapidement à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
+              let productsHtml = products.map((p: any) => `
+                <li>
+                  <a href="/product/${p.slug}">${p.name}</a> - ${p.promo_price || p.price} DZD
+                  ${p.stock > 0 ? '(En stock)' : '(Rupture)'}
+                </li>
+              `).join('');
+
+              const brandH1 = brand.h1_title || `${brand.name} en Algérie`;
+              const brandContent = brand.seo_content || `<p>${description}</p>`;
+
+              let faqSectionHtml = '';
+              if (slug === 'electromenager-robuste-algerie') {
+                faqSectionHtml = `
+                <h2>Foire Aux Questions – Marque ROBUSTE en Algérie</h2>
+                <h3>Quels sont les meilleurs appareils électroménagers ROBUSTE en Algérie ?</h3>
+                <p>Parmi les appareils ROBUSTE les plus plébiscités en Algérie figurent la machine à café Expresso Roma (15 bars), la friteuse sans huile Airfryer AF10 10L à double résistance et fenêtre tactile, le robot pétrin PRO MAX pour les pâtes traditionnelles, et le nettoyeur de taches vapeur Proclean 4-en-1.</p>
+                <h3>Quel est le prix des appareils ROBUSTE chez ZORANDO en Algérie ?</h3>
+                <p>Les prix des produits ROBUSTE débutent dès 3 300 DZD pour les petits appareils (cafetières compactes, batteurs, presse-agrumes) et vont jusqu'à 24 000 - 25 500 DZD pour les modèles professionnels comme l'Airfryer AF10 10L ou le nettoyeur vapeur Proclean.</p>
+                <h3>Le robot pétrin ROBUSTE est-il adapté pour le pain maison et la Kesra algérienne ?</h3>
+                <p>Oui, le robot pétrin Robuste PRO MAX est équipé d'un moteur robuste à transmission renforcée et d'un bol inox grande capacité, spécialement adapté au pétrissage des pâtes lourdes traditionnelles comme la Kesra, le Khobz Dar et les pâtes à pizza.</p>
+                <h3>Les appareils ROBUSTE sont-ils garantis et livrés dans les 58 wilayas ?</h3>
+                <p>Absolument. Tous les produits ROBUSTE commandés sur ZORANDO sont 100% originaux et couverts par une garantie officielle. La livraison est assurée rapidement à domicile ou en point relais dans les 58 wilayas d'Algérie avec paiement à la livraison.</p>
+                `;
+              }
+
+              let brandBlogsHtml = '';
+              if (slug === 'electromenager-robuste-algerie') {
+                brandBlogsHtml = `
+                <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes ROBUSTE</h2>
+                <ul>
+                  <li><a href="/blog/robot-petrin-robuste-algerie-kesra-khobz-dar-test-avis-prix-2026">Robot Pétrin ROBUSTE en Algérie : Idéal pour Kesra, Khobz Dar et Pâtes Lourdes ? (Test 2026)</a></li>
+                  <li><a href="/blog/nettoyeur-de-taches-robuste-proclean-4en1-algerie-test-avis-prix-2026">Nettoyeur de Taches ROBUSTE Proclean 4-en-1 en Algérie : Test sur Canapés, Tapis et Matelas (2026)</a></li>
+                  <li><a href="/blog/electromenager-robuste-algerie-guide-prix-dzd-garantie-avis-2026">Électroménager ROBUSTE en Algérie 2026 : Prix en DZD, Garantie & Avis Clients</a></li>
+                  <li><a href="/blog/air-fryer-robuste-algerie-comparatif-af10-10l-8l-avis-prix-2026">Air Fryer ROBUSTE : Comparatif AF10 10L vs 8L (Avis, Test & Prix DZD)</a></li>
+                  <li><a href="/blog/machine-a-cafe-robuste-algerie-expresso-roma-auto-italia-avis-prix-2026">Machine à Café ROBUSTE : Expresso Roma vs Auto Italia (Guide & Prix 2026)</a></li>
+                </ul>
+                `;
+              } else if (slug === 'electromenager-sonashi-algerie') {
+                brandBlogsHtml = `
+                <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes SONASHI</h2>
+                <ul>
+                  <li><a href="/blog/air-fryer-sonashi-saf-642g-double-bac-verre-avis-test-prix-algerie-2026">Air Fryer Sonashi SAF-642G (Double Bac Verre 10,2L) : Avis, Test & Prix en Algérie (2026)</a></li>
+                  <li><a href="/blog/machine-a-cafe-sonashi-scm-4984-3en1-multi-capsules-test-avis-prix-algerie-2026">Machine à Café Expresso Sonashi SCM-4984 (3 en 1, 20 Bars) : Test, Compatibilité & Prix (2026)</a></li>
+                  <li><a href="/blog/electromenager-sonashi-algerie-avis-qualite-prix-catalogue-officiel-2026">Électroménager SONASHI en Algérie (2026) : Avis sur la Qualité, Catalogue Officiel & Prix</a></li>
+                </ul>
+                `;
+              } else if (slug === 'schallenge-electromenager-algerie') {
+                brandBlogsHtml = `
+                <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes SCHALLENGE</h2>
+                <ul>
+                  <li><a href="/blog/air-fryer-schallenge-algerie-comparatif-double-bac-11l-8l-avis-prix-2026">Air Fryer SChallenge en Algérie : Comparatif Double Bac 11L, 8L & 6.5L, Test, Avis & Prix 2026</a></li>
+                  <li><a href="/blog/machine-a-cafe-schallenge-20-bars-algerie-test-avis-moulu-capsules-prix-2026">Machine à Café SChallenge 20 Bars en Algérie : Test & Avis 2-en-1 Café Moulu & Capsules (Guide 2026)</a></li>
+                  <li><a href="/blog/panineuse-grill-schallenge-algerie-amb-gt50e-gt57e-gt31-avis-prix-2026">Panineuse & Grill Digital SChallenge 2000W en Algérie : AMB-GT50E vs AMB-GT57E vs AMB-GT31 (Avis & Prix 2026)</a></li>
+                </ul>
+                `;
+              }
+
+              seoHtml = `
+              <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 prose prose-sm max-w-none text-gray-700">
+                <h1>${brandH1}</h1>
+                ${brandContent}
+                ${faqSectionHtml}
+                ${brandBlogsHtml}
+                <h2>Produits ${brand.name} en Stock chez ZORANDO</h2>
+                <ul>${productsHtml}</ul>
+              </div>
               `;
             }
-
-            let brandBlogsHtml = '';
-            if (slug === 'electromenager-robuste-algerie') {
-              brandBlogsHtml = `
-              <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes ROBUSTE</h2>
-              <ul>
-                <li><a href="/blog/robot-petrin-robuste-algerie-kesra-khobz-dar-test-avis-prix-2026">Robot Pétrin ROBUSTE en Algérie : Idéal pour Kesra, Khobz Dar et Pâtes Lourdes ? (Test 2026)</a></li>
-                <li><a href="/blog/nettoyeur-de-taches-robuste-proclean-4en1-algerie-test-avis-prix-2026">Nettoyeur de Taches ROBUSTE Proclean 4-en-1 en Algérie : Test sur Canapés, Tapis et Matelas (2026)</a></li>
-                <li><a href="/blog/electromenager-robuste-algerie-guide-prix-dzd-garantie-avis-2026">Électroménager ROBUSTE en Algérie 2026 : Prix en DZD, Garantie & Avis Clients</a></li>
-                <li><a href="/blog/air-fryer-robuste-algerie-comparatif-af10-10l-8l-avis-prix-2026">Air Fryer ROBUSTE : Comparatif AF10 10L vs 8L (Avis, Test & Prix DZD)</a></li>
-                <li><a href="/blog/machine-a-cafe-robuste-algerie-expresso-roma-auto-italia-avis-prix-2026">Machine à Café ROBUSTE : Expresso Roma vs Auto Italia (Guide & Prix 2026)</a></li>
-              </ul>
-              `;
-            } else if (slug === 'electromenager-sonashi-algerie') {
-              brandBlogsHtml = `
-              <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes SONASHI</h2>
-              <ul>
-                <li><a href="/blog/air-fryer-sonashi-saf-642g-double-bac-verre-avis-test-prix-algerie-2026">Air Fryer Sonashi SAF-642G (Double Bac Verre 10,2L) : Avis, Test & Prix en Algérie (2026)</a></li>
-                <li><a href="/blog/machine-a-cafe-sonashi-scm-4984-3en1-multi-capsules-test-avis-prix-algerie-2026">Machine à Café Expresso Sonashi SCM-4984 (3 en 1, 20 Bars) : Test, Compatibilité & Prix (2026)</a></li>
-                <li><a href="/blog/electromenager-sonashi-algerie-avis-qualite-prix-catalogue-officiel-2026">Électroménager SONASHI en Algérie (2026) : Avis sur la Qualité, Catalogue Officiel & Prix</a></li>
-              </ul>
-              `;
-            } else if (slug === 'schallenge-electromenager-algerie') {
-              brandBlogsHtml = `
-              <h2>Guides d'Achat, Tests & Réponses aux Questions Fréquentes SCHALLENGE</h2>
-              <ul>
-                <li><a href="/blog/air-fryer-schallenge-algerie-comparatif-double-bac-11l-8l-avis-prix-2026">Air Fryer SChallenge en Algérie : Comparatif Double Bac 11L, 8L & 6.5L, Test, Avis & Prix 2026</a></li>
-                <li><a href="/blog/machine-a-cafe-schallenge-20-bars-algerie-test-avis-moulu-capsules-prix-2026">Machine à Café SChallenge 20 Bars en Algérie : Test & Avis 2-en-1 Café Moulu & Capsules (Guide 2026)</a></li>
-                <li><a href="/blog/panineuse-grill-schallenge-algerie-amb-gt50e-gt57e-gt31-avis-prix-2026">Panineuse & Grill Digital SChallenge 2000W en Algérie : AMB-GT50E vs AMB-GT57E vs AMB-GT31 (Avis & Prix 2026)</a></li>
-              </ul>
-              `;
-            }
-
-            seoHtml = `
-            <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 prose prose-sm max-w-none text-gray-700">
-              <h1>${brandH1}</h1>
-              ${brandContent}
-              ${faqSectionHtml}
-              ${brandBlogsHtml}
-              <h2>Produits ${brand.name} en Stock chez ZORANDO</h2>
-              <ul>${productsHtml}</ul>
-            </div>
-            `;
           } else {
             isNotFound = true;
           }
@@ -766,9 +922,13 @@ app.get('*', async (req, res, next) => {
           res.setHeader('ETag', `W/"prod-${product.id}-${product.stock}-${lastModified.getTime()}"`);
           res.setHeader('Last-Modified', lastModified.toUTCString());
 
-          title = product.seo_title || product.name;
+          const ninjaProfile = getNinjaProductSeoProfile(product);
+
+          title = ninjaProfile?.seoTitle || product.seo_title || product.name;
           
-          if (product.seo_description) {
+          if (ninjaProfile?.seoDescription) {
+            description = ninjaProfile.seoDescription;
+          } else if (product.seo_description) {
             description = cleanForSEO(product.seo_description);
           } else if (product.description) {
             const shortDesc = cleanForSEO(product.description, 80);
@@ -851,52 +1011,9 @@ app.get('*', async (req, res, next) => {
           }
           product.key_points = keyPointsList;
 
-          // Parse features
-          let featureList: Array<{ key: string, value: string }> = [];
-          if (Array.isArray(product.features)) {
-            for (const item of product.features) {
-              if (item && typeof item === 'object') {
-                if ('key' in item && 'value' in item) {
-                  featureList.push({ key: String(item.key), value: String(item.value) });
-                } else {
-                  const entries = Object.entries(item);
-                  if (entries.length > 0) {
-                    featureList.push({ key: String(entries[0][0]), value: String(entries[0][1]) });
-                  }
-                }
-              }
-            }
-          } else if (typeof product.features === 'string' && product.features.trim().length > 0) {
-            try {
-              const parsedF = JSON.parse(product.features);
-              if (Array.isArray(parsedF)) {
-                for (const item of parsedF) {
-                  if (item && typeof item === 'object') {
-                    if ('key' in item && 'value' in item) {
-                      featureList.push({ key: String(item.key), value: String(item.value) });
-                    } else {
-                      const entries = Object.entries(item);
-                      if (entries.length > 0) {
-                        featureList.push({ key: String(entries[0][0]), value: String(entries[0][1]) });
-                      }
-                    }
-                  }
-                }
-              }
-            } catch (e) {
-              const lines = product.features.split('\n');
-              for (const line of lines) {
-                if (line.includes(':')) {
-                  const idx = line.indexOf(':');
-                  const k = line.substring(0, idx).trim();
-                  const v = line.substring(idx + 1).trim();
-                  if (k && v) featureList.push({ key: k, value: v });
-                }
-              }
-            }
-          }
-          const filteredFeatures = featureList.filter(f => !(f.key.toLowerCase().trim() === 'caractéristique' && f.value.toLowerCase().trim() === 'spécification'));
-          product.features = featureList;
+          // Parse & normalize features (cleans '\t' tab corruptions across keys/values)
+          const filteredFeatures = normalizeProductFeatures(product.features);
+          product.features = filteredFeatures;
           
           const productSchema = buildProductSchema(product, allReviews, `${baseUrl}${req.path}`, baseUrl);
           
@@ -918,13 +1035,25 @@ app.get('*', async (req, res, next) => {
           breadcrumbItems.push({ name: product.name, item: `${baseUrl}${req.path}` });
           
           const breadcrumbSchema = buildBreadcrumbSchema(breadcrumbItems);
+          const customDbFaqs: Array<{ q: string; a: string }> = [];
+          if (product.faq_q1 && product.faq_a1) customDbFaqs.push({ q: product.faq_q1, a: product.faq_a1 });
+          if (product.faq_q2 && product.faq_a2) customDbFaqs.push({ q: product.faq_q2, a: product.faq_a2 });
+          const effectiveFaqItems = ninjaProfile
+            ? [...ninjaProfile.faqItems, ...customDbFaqs]
+            : customDbFaqs;
+          const faqSchema = ninjaProfile ? buildFAQPageSchema(effectiveFaqItems) : null;
           
-          delete productSchema["@context"];
-          delete breadcrumbSchema["@context"];
-          const schemaData = { "@context": "https://schema.org", "@graph": [productSchema, breadcrumbSchema].filter(Boolean) };
+          const graphNodes = [productSchema, breadcrumbSchema, faqSchema]
+            .filter(Boolean)
+            .map((node: any) => {
+              const copy = { ...node };
+              delete copy["@context"];
+              return copy;
+            });
+          const schemaData = { "@context": "https://schema.org", "@graph": graphNodes };
           
           headHtml += `
-<script type="application/ld+json">
+<script id="zorando-ssr-schema" type="application/ld+json">
 ${JSON.stringify(schemaData)}
 </script>
 `;
@@ -984,27 +1113,39 @@ try {
                 </ul>
               </div>` : '';
 
-          const faqHtml = ((product.faq_q1 && product.faq_a1) || (product.faq_q2 && product.faq_a2)) ? `
+          const faqHtml = effectiveFaqItems.length > 0 ? `
               <div class="mt-6">
                 <h2>Questions Fréquentes</h2>
-                ${product.faq_q1 && product.faq_a1 ? `<h3>${escapeHtml(product.faq_q1)}</h3><p>${escapeHtml(product.faq_a1)}</p>` : ''}
-                ${product.faq_q2 && product.faq_a2 ? `<h3>${escapeHtml(product.faq_q2)}</h3><p>${escapeHtml(product.faq_a2)}</p>` : ''}
+                ${effectiveFaqItems.map(item => `<h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.a)}</p>`).join('')}
+              </div>` : '';
+
+          const ninjaLinksHtml = ninjaProfile ? `
+              <div class="mt-6">
+                <h2>Pages et guides associés Ninja</h2>
+                <ul>
+                  <li><a href="${baseUrl}/brands/cuisine-ninja-algerie">Tout le catalogue Ninja en Algérie</a></li>
+                  <li><a href="${baseUrl}${ninjaProfile.categoryHref}">${escapeHtml(ninjaProfile.categoryLabel)}</a></li>
+                  ${ninjaProfile.relatedGuides.map(g => `<li><a href="${baseUrl}${g.href}">${escapeHtml(g.title)}</a></li>`).join('')}
+                </ul>
               </div>` : '';
 
           const staticBody = `
             <div id="seo-static-content" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 prose prose-sm max-w-none text-gray-700">
-              <h1>${escapeHtml(product.name)}</h1>
-              <img src="${escapeHtml(ogImage)}" alt="${escapeHtml(product.main_image_alt || product.name)}" />
+              <h1>${escapeHtml(ninjaProfile?.h1Title || product.name)}</h1>
+              <img src="${escapeHtml(ogImage)}" alt="${escapeHtml(ninjaProfile?.mainImageAlt || product.main_image_alt || product.name)}" />
               <p><strong>Prix :</strong> ${currentPrice.toFixed(2)} DZD</p>
               <p><strong>Disponibilité :</strong> ${product.stock > 0 ? 'En stock' : 'Rupture de stock'}</p>
-              ${product.brand_name ? `<p><strong>Marque :</strong> ${escapeHtml(product.brand_name)}</p>` : ''}
+              ${product.brand_name ? `<p><strong>Marque :</strong> ${escapeHtml(ninjaProfile ? 'Ninja' : product.brand_name)}</p>` : ''}
+              ${ninjaProfile?.editorialSummary ? `<p>${escapeHtml(ninjaProfile.editorialSummary)}</p>` : ''}
               ${keyPointsHtml}
               <div>
                 <h2>Description du produit</h2>
                 <div>${(product.description || description || '').replace(/\n/g, '<br />')}</div>
+                ${ninjaProfile?.supplementaryHtml || ''}
               </div>
               ${featuresHtml}
               ${faqHtml}
+              ${ninjaLinksHtml}
               <div>
                 <h2>Catégories</h2>
                 <ul>

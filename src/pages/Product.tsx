@@ -10,7 +10,8 @@ import { getSupabase } from '../lib/supabase';
 import { formatPrice } from '../utils/formatPrice';
 import { ProductCard } from '../components/ProductCard';
 import SEO, { getCanonicalUrl } from '../components/SEO';
-import { buildProductSchema, buildBreadcrumbSchema, smartTruncate } from '../lib/schemaUtils';
+import { buildProductSchema, buildBreadcrumbSchema, buildFAQPageSchema, smartTruncate } from '../lib/schemaUtils';
+import { isNinjaProduct, getNinjaProductSeoProfile, normalizeProductFeatures } from '../utils/ninjaSeo';
 import { fetchWithCache } from '../lib/utils';
 import { sendCapiEvent, generateEventId } from '../lib/capi';
 import { AuthRequiredModal } from '../components/AuthRequiredModal';
@@ -123,14 +124,16 @@ export default function Product() {
   const supabase = getSupabase();
 
   useEffect(() => {
-    // Clean up initial SSR payload from window after hydration
+    // Clean up initial SSR payload from window after hydration and remove SSR static JSON-LD so Helmet manages fresh Schema.org on SPA navigation
     if (typeof window !== 'undefined') {
+      const ssrSchema = document.getElementById('zorando-ssr-schema');
+      if (ssrSchema) ssrSchema.remove();
       setTimeout(() => {
         (window as any).__INITIAL_PRODUCT__ = null;
         (window as any).__INITIAL_REVIEWS__ = null;
       }, 500);
     }
-  }, []);
+  }, [slug]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -333,31 +336,38 @@ export default function Product() {
     setOpenFaq(openFaq === index ? null : index);
   };
 
-  const faqItems = [
-    {
-      q: "Est-ce qu'il y a une garantie ?",
-      a: "Oui, tous nos produits sont testés avant l'envoi et couverts par une garantie contre les défauts de fabrication. Vous achetez en toute tranquillité."
-    },
-    {
-      q: "Puis-je retourner le produit ?",
-      a: "Absolument. Si le produit ne correspond pas à la description ou présente un défaut, vous pouvez le retourner ou l'échanger facilement."
-    },
-    {
-      q: "C'est un produit original ?",
-      a: "Oui, nous garantissons l'authenticité de tous nos articles. Vous recevrez le produit exact présenté sur nos photos et vidéos."
-    },
-    {
-      q: "Mes informations personnelles sont-elles en sécurité ?",
-      a: "Totalement. Vos données servent uniquement à la livraison et ne sont jamais partagées. De plus, vous ne payez qu'à la réception de votre commande (main à main)."
-    }
-  ];
+  const isNinja = isNinjaProduct(product);
+  const ninjaProfile = isNinja ? getNinjaProductSeoProfile(product) : null;
 
+  const customDbFaqs: Array<{ q: string; a: string }> = [];
   if (product?.faq_q1 && product?.faq_a1) {
-    faqItems.push({ q: product.faq_q1, a: product.faq_a1 });
+    customDbFaqs.push({ q: product.faq_q1, a: product.faq_a1 });
   }
   if (product?.faq_q2 && product?.faq_a2) {
-    faqItems.push({ q: product.faq_q2, a: product.faq_a2 });
+    customDbFaqs.push({ q: product.faq_q2, a: product.faq_a2 });
   }
+
+  const faqItems = ninjaProfile
+    ? [...ninjaProfile.faqItems, ...customDbFaqs]
+    : [
+        {
+          q: "Est-ce qu'il y a une garantie ?",
+          a: "Oui, tous nos produits sont testés avant l'envoi et couverts par une garantie contre les défauts de fabrication. Vous achetez en toute tranquillité."
+        },
+        {
+          q: "Puis-je retourner le produit ?",
+          a: "Absolument. Si le produit ne correspond pas à la description ou présente un défaut, vous pouvez le retourner ou l'échanger facilement."
+        },
+        {
+          q: "C'est un produit original ?",
+          a: "Oui, nous garantissons l'authenticité de tous nos articles. Vous recevrez le produit exact présenté sur nos photos et vidéos."
+        },
+        {
+          q: "Mes informations personnelles sont-elles en sécurité ?",
+          a: "Totalement. Vos données servent uniquement à la livraison et ne sont jamais partagées. De plus, vous ne payez qu'à la réception de votre commande (main à main)."
+        },
+        ...customDbFaqs
+      ];
 
   if (!product) {
     return (
@@ -573,17 +583,25 @@ export default function Product() {
   breadcrumbItems.push({ name: product.name, item: cleanUrl });
 
   const breadcrumbSchema = buildBreadcrumbSchema(breadcrumbItems);
-  // finalSchema is removed to avoid duplicating the schema rendered by the SSR
+  const faqSchema = isNinja ? buildFAQPageSchema(faqItems) : null;
+  const schemaNodes = [productSchema, breadcrumbSchema, faqSchema]
+    .filter(Boolean)
+    .map((node: any) => {
+      const copy = { ...node };
+      delete copy['@context'];
+      return copy;
+    });
 
   return (
     <div className="container mx-auto px-4 py-8 pb-24 md:pb-8">
       <SEO 
-        title={product.seo_title || product.name || 'Produit'} 
-        description={product.seo_description || (product.description ? smartTruncate(product.description.replace(/<[^>]+>/g, ' '), 155) : 'Achetez ce produit au meilleur prix.')} 
+        title={ninjaProfile?.seoTitle || product.seo_title || product.name || 'Produit'} 
+        description={ninjaProfile?.seoDescription || product.seo_description || (product.description ? smartTruncate(product.description.replace(/<[^>]+>/g, ' '), 155) : 'Achetez ce produit au meilleur prix.')} 
         keywords={product.seo_keywords}
         image={(product.image && product.image.startsWith('/')) ? `https://www.zorando.com${product.image}` : (product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`)}
         url={cleanUrl}
         type="product"
+        schema={schemaNodes.length > 0 ? schemaNodes : undefined}
       />
       {/* Breadcrumb */}
       <div className="text-sm text-gray-500 mb-6 flex items-center gap-2 flex-wrap">
@@ -668,7 +686,7 @@ export default function Product() {
                 <>
                   <img 
                     src={selectedMedia.url} 
-                    alt={selectedMedia.alt_text || product.main_image_alt || product.name}
+                    alt={selectedMedia.alt_text || ninjaProfile?.mainImageAlt || product.main_image_alt || product.name}
                     className="w-full h-full object-contain transition-transform"
                     style={{
                       transformOrigin: zoomPos ? `${zoomPos.x}% ${zoomPos.y}%` : 'center',
@@ -732,31 +750,34 @@ export default function Product() {
                 {/* Main image thumbnail */}
                 <button 
                   type="button"
-                  onClick={() => setSelectedMedia({type: 'image', url: product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`, alt_text: product.main_image_alt || product.name})}
+                  onClick={() => setSelectedMedia({type: 'image', url: product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`, alt_text: ninjaProfile?.mainImageAlt || product.main_image_alt || product.name})}
                   className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-xl overflow-hidden border-2 transition-all bg-white p-1 ${
                     selectedMedia.url === (product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`) 
                       ? 'border-[#FF6B00] shadow-sm scale-105' 
                       : 'border-gray-200 hover:border-gray-300 opacity-80 hover:opacity-100'
                   }`}
                 >
-                  <img src={product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`} alt={product.main_image_alt || product.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                  <img src={product.image || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=800`} alt={ninjaProfile?.mainImageAlt || product.main_image_alt || product.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                 </button>
 
                 {/* Additional images */}
-                {product.images?.map((img: any) => (
-                  <button 
-                    key={img.id}
-                    type="button"
-                    onClick={() => setSelectedMedia({type: 'image', url: img.image, alt_text: img.alt_text})}
-                    className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-xl overflow-hidden border-2 transition-all bg-white p-1 ${
-                      selectedMedia.url === img.image 
-                        ? 'border-[#FF6B00] shadow-sm scale-105' 
-                        : 'border-gray-200 hover:border-gray-300 opacity-80 hover:opacity-100'
-                    }`}
-                  >
-                    <img src={img.image} alt={img.alt_text || "Vue supplémentaire"} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
-                  </button>
-                ))}
+                {product.images?.map((img: any, imgIdx: number) => {
+                  const thumbAlt = img.alt_text || (ninjaProfile ? ninjaProfile.getGalleryAlt(imgIdx) : `${product.name} - vue ${imgIdx + 2}`);
+                  return (
+                    <button 
+                      key={img.id}
+                      type="button"
+                      onClick={() => setSelectedMedia({type: 'image', url: img.image, alt_text: thumbAlt})}
+                      className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-xl overflow-hidden border-2 transition-all bg-white p-1 ${
+                        selectedMedia.url === img.image 
+                          ? 'border-[#FF6B00] shadow-sm scale-105' 
+                          : 'border-gray-200 hover:border-gray-300 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <img src={img.image} alt={thumbAlt} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                    </button>
+                  );
+                })}
 
                 {/* Video thumbnail */}
                 {product.video_url && (() => {
@@ -796,26 +817,34 @@ export default function Product() {
             <div>
               {/* 1. Marque du produit */}
               {product.brand_name && (
-                <div className="mb-2">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
                   {product.brand_slug ? (
                     <Link 
                       to={`/brands/${product.brand_slug}`} 
                       className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#FF6B00] bg-orange-50 hover:bg-orange-100 px-3 py-1 rounded-full border border-orange-200/70 transition-colors group"
                     >
-                      <span>{product.brand_name}</span>
+                      <span>{isNinja ? 'Ninja' : product.brand_name}</span>
                       <ChevronRight size={12} className="transition-transform group-hover:translate-x-0.5" />
                     </Link>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-gray-500 bg-gray-100 px-3 py-1 rounded-full">
-                      Marque : {product.brand_name}
+                      Marque : {isNinja ? 'Ninja' : product.brand_name}
                     </span>
+                  )}
+                  {ninjaProfile && (
+                    <Link
+                      to={ninjaProfile.categoryHref}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-2.5 py-1 rounded-full transition-colors"
+                    >
+                      {ninjaProfile.categoryLabel}
+                    </Link>
                   )}
                 </div>
               )}
 
               {/* 2. Nom du produit */}
               <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight leading-snug mb-3">
-                {product.name}
+                {ninjaProfile?.h1Title || product.name}
               </h1>
 
               {/* 3. Note et nombre d'avis réels */}
@@ -1122,20 +1151,87 @@ export default function Product() {
 
       {/* D. INFORMATIONS DÉTAILLÉES : NAVIGATION PAR ONGLETS */}
       {(() => {
-        const hasFeatures = Boolean(
-          product.features && (
-            typeof product.features === 'string' 
-              ? product.features.trim().length > 0 
-              : Array.isArray(product.features) && product.features.length > 0
-          )
-        );
+        const parsedFeatures = normalizeProductFeatures(product.features);
+        const hasFeatures = parsedFeatures.length > 0;
 
-        const parsedFeatures: { key: string; value: string }[] = typeof product.features === 'string' 
-          ? product.features.split('\n').filter((line: string) => line.trim().includes(':')).map((line: string) => {
-              const parts = line.split(':');
-              return { key: parts[0].trim(), value: parts.slice(1).join(':').trim() };
-            })
-          : Array.isArray(product.features) ? product.features : [];
+        const renderProductDescriptionContent = () => {
+          const raw = product.description || '';
+          const hasHtml = /<[a-z][\s\S]*>/i.test(raw);
+          const safeContent = raw
+            ? DOMPurify.sanitize(hasHtml ? raw : raw.replace(/\n/g, '<br />'), {
+                ADD_ATTR: ['target', 'rel'],
+                ALLOWED_TAGS: [
+                  'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
+                  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+                  'ul', 'ol', 'li', 'span', 'div', 'blockquote',
+                  'table', 'thead', 'tbody', 'tr', 'th', 'td',
+                  'img', 'a', 'hr', 'code', 'pre'
+                ],
+                ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'style', 'width', 'height']
+              })
+            : '';
+
+          const safeSupplementary = ninjaProfile?.supplementaryHtml
+            ? DOMPurify.sanitize(ninjaProfile.supplementaryHtml, {
+                ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'h3', 'ul', 'ol', 'li', 'div', 'a'],
+                ALLOWED_ATTR: ['href', 'class']
+              })
+            : '';
+
+          return (
+            <div className="text-gray-700 leading-relaxed text-sm sm:text-base space-y-5">
+              {ninjaProfile?.editorialSummary && (
+                <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 text-gray-800 text-sm sm:text-base leading-relaxed">
+                  {ninjaProfile.editorialSummary}
+                </div>
+              )}
+              {safeContent ? (
+                <div
+                  className="prose max-w-none text-gray-700 leading-relaxed text-sm sm:text-base prose-headings:text-gray-900 prose-headings:font-bold prose-headings:tracking-tight prose-p:my-3 prose-p:leading-relaxed prose-strong:text-gray-900 prose-strong:font-bold prose-ul:list-disc prose-ul:pl-5 prose-ol:list-decimal prose-ol:pl-5 prose-li:my-1 prose-img:rounded-xl prose-img:shadow-sm prose-img:max-h-96 prose-img:mx-auto prose-table:border-collapse prose-table:w-full prose-td:border prose-td:border-gray-200 prose-td:p-2 prose-th:border prose-th:border-gray-200 prose-th:p-2 prose-th:bg-gray-50 prose-a:text-[#FF6B00] hover:prose-a:underline"
+                  dangerouslySetInnerHTML={{ __html: safeContent }}
+                />
+              ) : (
+                <p className="text-gray-400 italic">Aucune description détaillée disponible pour ce produit.</p>
+              )}
+              {safeSupplementary && (
+                <div
+                  className="prose max-w-none text-gray-700 prose-headings:text-gray-900 prose-headings:font-bold prose-ul:list-disc prose-ul:pl-5 prose-a:text-[#FF6B00] hover:prose-a:underline"
+                  dangerouslySetInnerHTML={{ __html: safeSupplementary }}
+                />
+              )}
+              {ninjaProfile && (
+                <div className="pt-4 border-t border-gray-100">
+                  <h3 className="text-sm font-extrabold text-gray-900 mb-3">
+                    Guides et pages associées Ninja sur Zorando
+                  </h3>
+                  <div className="flex flex-wrap gap-2.5">
+                    <Link
+                      to="/brands/cuisine-ninja-algerie"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-orange-50 text-gray-800 hover:text-orange-600 transition-colors"
+                    >
+                      Tout le catalogue Ninja Algérie <ChevronRight size={13} />
+                    </Link>
+                    <Link
+                      to={ninjaProfile.categoryHref}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-orange-50 text-gray-800 hover:text-orange-600 transition-colors"
+                    >
+                      {ninjaProfile.categoryLabel} <ChevronRight size={13} />
+                    </Link>
+                    {ninjaProfile.relatedGuides.map((g) => (
+                      <Link
+                        key={g.href}
+                        to={g.href}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 transition-colors"
+                      >
+                        {g.title} <ChevronRight size={13} />
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        };
 
         return (
           <div id="details-section" className="bg-white rounded-3xl shadow-[0_2px_14px_rgba(0,0,0,0.06)] border border-gray-100 overflow-hidden mb-12 scroll-mt-24">
@@ -1143,7 +1239,10 @@ export default function Product() {
             <div className="flex items-center gap-1 sm:gap-2 px-4 sm:px-8 border-b border-gray-100 overflow-x-auto hide-scrollbar bg-gray-50/50">
               <button
                 type="button"
-                onClick={() => setActiveTab('description')}
+                onClick={() => {
+                  setActiveTab('description');
+                  if (isNinja) document.getElementById('ninja-desc')?.scrollIntoView({ behavior: 'smooth' });
+                }}
                 className={`py-4 px-3 sm:px-5 font-black text-sm sm:text-base border-b-2 transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'description'
                     ? 'border-[#FF6B00] text-[#FF6B00]'
@@ -1156,7 +1255,10 @@ export default function Product() {
               {hasFeatures && (
                 <button
                   type="button"
-                  onClick={() => setActiveTab('specs')}
+                  onClick={() => {
+                    setActiveTab('specs');
+                    if (isNinja) document.getElementById('ninja-specs')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
                   className={`py-4 px-3 sm:px-5 font-black text-sm sm:text-base border-b-2 transition-all whitespace-nowrap cursor-pointer ${
                     activeTab === 'specs'
                       ? 'border-[#FF6B00] text-[#FF6B00]'
@@ -1169,7 +1271,10 @@ export default function Product() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('faq')}
+                onClick={() => {
+                  setActiveTab('faq');
+                  if (isNinja) document.getElementById('ninja-faq')?.scrollIntoView({ behavior: 'smooth' });
+                }}
                 className={`py-4 px-3 sm:px-5 font-black text-sm sm:text-base border-b-2 transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'faq'
                     ? 'border-[#FF6B00] text-[#FF6B00]'
@@ -1181,7 +1286,10 @@ export default function Product() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('reviews')}
+                onClick={() => {
+                  setActiveTab('reviews');
+                  if (isNinja) document.getElementById('ninja-reviews')?.scrollIntoView({ behavior: 'smooth' });
+                }}
                 className={`py-4 px-3 sm:px-5 font-black text-sm sm:text-base border-b-2 transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === 'reviews'
                     ? 'border-[#FF6B00] text-[#FF6B00]'
@@ -1193,95 +1301,100 @@ export default function Product() {
             </div>
 
             {/* Tab Contents */}
-            <div className="p-5 sm:p-8 lg:p-10">
-              {/* Onglet 1 : Description */}
-              {activeTab === 'description' && (
-                <div className="text-gray-700 leading-relaxed text-sm sm:text-base">
-                  {product.description ? (
-                    (() => {
-                      const raw = product.description;
-                      const hasHtml = /<[a-z][\s\S]*>/i.test(raw);
-                      const safeContent = DOMPurify.sanitize(
-                        hasHtml ? raw : raw.replace(/\n/g, '<br />'),
-                        {
-                          ADD_ATTR: ['target', 'rel'],
-                          ALLOWED_TAGS: [
-                            'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
-                            'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-                            'ul', 'ol', 'li', 'span', 'div', 'blockquote',
-                            'table', 'thead', 'tbody', 'tr', 'th', 'td',
-                            'img', 'a', 'hr', 'code', 'pre'
-                          ],
-                          ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'style', 'width', 'height']
-                        }
-                      );
-
-                      return (
-                        <div
-                          className="prose max-w-none text-gray-700 leading-relaxed text-sm sm:text-base prose-headings:text-gray-900 prose-headings:font-bold prose-headings:tracking-tight prose-p:my-3 prose-p:leading-relaxed prose-strong:text-gray-900 prose-strong:font-bold prose-ul:list-disc prose-ul:pl-5 prose-ol:list-decimal prose-ol:pl-5 prose-li:my-1 prose-img:rounded-xl prose-img:shadow-sm prose-img:max-h-96 prose-img:mx-auto prose-table:border-collapse prose-table:w-full prose-td:border prose-td:border-gray-200 prose-td:p-2 prose-th:border prose-th:border-gray-200 prose-th:p-2 prose-th:bg-gray-50 prose-a:text-[#FF6B00] hover:prose-a:underline"
-                          dangerouslySetInnerHTML={{ __html: safeContent }}
-                        />
-                      );
-                    })()
-                  ) : (
-                    <p className="text-gray-400 italic">Aucune description détaillée disponible pour ce produit.</p>
+            <div className="p-5 sm:p-8 lg:p-10 space-y-10">
+              {/* Description : toujours visible pour Ninja, sinon onglet actif */}
+              {(isNinja || activeTab === 'description') && (
+                <section id="ninja-desc" className="scroll-mt-24">
+                  {isNinja && (
+                    <h2 className="text-lg sm:text-xl font-black text-gray-900 mb-4">
+                      Description détaillée
+                    </h2>
                   )}
-                </div>
+                  {renderProductDescriptionContent()}
+                </section>
               )}
 
-              {/* Onglet 2 : Caractéristiques techniques */}
-              {activeTab === 'specs' && hasFeatures && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse border border-gray-100 rounded-xl overflow-hidden">
-                    <tbody>
-                      {parsedFeatures.map((feature, idx) => (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-gray-50/70' : 'bg-white'}>
-                          <td className="py-3 px-4 border border-gray-100 font-extrabold text-xs sm:text-sm text-gray-800 w-1/3 bg-gray-100/70">
-                            {feature.key}
-                          </td>
-                          <td className="py-3 px-4 border border-gray-100 text-xs sm:text-sm text-gray-700">
-                            {feature.value}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              {/* Caractéristiques techniques : toujours visible pour Ninja, sinon onglet actif */}
+              {hasFeatures && (isNinja || activeTab === 'specs') && (
+                <section id="ninja-specs" className="scroll-mt-24 pt-6 border-t border-gray-100 first:border-t-0 first:pt-0">
+                  {isNinja && (
+                    <h2 className="text-lg sm:text-xl font-black text-gray-900 mb-4">
+                      Caractéristiques techniques
+                    </h2>
+                  )}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse border border-gray-100 rounded-xl overflow-hidden">
+                      <tbody>
+                        {parsedFeatures.map((feature, idx) => (
+                          <tr key={idx} className={idx % 2 === 0 ? 'bg-gray-50/70' : 'bg-white'}>
+                            <td className="py-3 px-4 border border-gray-100 font-extrabold text-xs sm:text-sm text-gray-800 w-1/3 bg-gray-100/70">
+                              {feature.key}
+                            </td>
+                            <td className="py-3 px-4 border border-gray-100 text-xs sm:text-sm text-gray-700">
+                              {feature.value}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               )}
 
-              {/* Onglet 3 : Questions Fréquentes */}
-              {activeTab === 'faq' && (
-                <div className="space-y-3 max-w-3xl">
-                  {faqItems.map((faq, index) => (
-                    <div key={index} className="border border-gray-200/80 rounded-2xl overflow-hidden transition-colors">
-                      <button
-                        type="button"
-                        onClick={() => toggleFaq(index)}
-                        className="w-full flex items-center justify-between p-4 sm:p-5 text-left bg-gray-50/70 hover:bg-gray-100/80 transition-colors cursor-pointer"
-                      >
-                        <span className="font-extrabold text-gray-900 text-sm sm:text-base">{faq.q}</span>
-                        <ChevronDown 
-                          className={`text-gray-500 shrink-0 ml-2 transition-transform duration-300 ${openFaq === index ? 'rotate-180' : ''}`} 
-                          size={18} 
-                        />
-                      </button>
-                      <div 
-                        className={`overflow-hidden transition-all duration-300 ease-in-out ${
-                          openFaq === index ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'
-                        }`}
-                      >
-                        <div className="p-4 sm:p-5 bg-white text-gray-600 text-sm leading-relaxed border-t border-gray-100">
-                          {faq.a}
-                        </div>
+              {/* Questions Fréquentes : toujours visible et indexable dans le DOM pour Ninja */}
+              {(isNinja || activeTab === 'faq') && (
+                <section id="ninja-faq" className="scroll-mt-24 pt-6 border-t border-gray-100 first:border-t-0 first:pt-0">
+                  {isNinja && (
+                    <h2 className="text-lg sm:text-xl font-black text-gray-900 mb-4">
+                      Questions Fréquentes
+                    </h2>
+                  )}
+                  <div className="space-y-3 max-w-3xl">
+                    {faqItems.map((faq, index) => (
+                      <div key={index} className="border border-gray-200/80 rounded-2xl overflow-hidden transition-colors">
+                        {isNinja ? (
+                          <details open={index < 2} className="group">
+                            <summary className="w-full flex items-center justify-between p-4 sm:p-5 text-left bg-gray-50/70 hover:bg-gray-100/80 transition-colors cursor-pointer list-none select-none">
+                              <span className="font-extrabold text-gray-900 text-sm sm:text-base">{faq.q}</span>
+                              <ChevronDown className="text-gray-500 shrink-0 ml-2 transition-transform duration-300 group-open:rotate-180" size={18} />
+                            </summary>
+                            <div className="p-4 sm:p-5 bg-white text-gray-600 text-sm leading-relaxed border-t border-gray-100">
+                              {faq.a}
+                            </div>
+                          </details>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => toggleFaq(index)}
+                              className="w-full flex items-center justify-between p-4 sm:p-5 text-left bg-gray-50/70 hover:bg-gray-100/80 transition-colors cursor-pointer"
+                            >
+                              <span className="font-extrabold text-gray-900 text-sm sm:text-base">{faq.q}</span>
+                              <ChevronDown 
+                                className={`text-gray-500 shrink-0 ml-2 transition-transform duration-300 ${openFaq === index ? 'rotate-180' : ''}`} 
+                                size={18} 
+                              />
+                            </button>
+                            <div 
+                              className={`overflow-hidden transition-all duration-300 ease-in-out ${
+                                openFaq === index ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'
+                              }`}
+                            >
+                              <div className="p-4 sm:p-5 bg-white text-gray-600 text-sm leading-relaxed border-t border-gray-100">
+                                {faq.a}
+                              </div>
+                            </div>
+                          </>
+                        )}
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </section>
               )}
 
-              {/* Onglet 4 : Avis Clients (E. AVIS CLIENTS) */}
-              {activeTab === 'reviews' && (
-                <div className="flex flex-col lg:flex-row gap-8 lg:gap-12">
+              {/* Avis Clients (E. AVIS CLIENTS) */}
+              {(isNinja || activeTab === 'reviews') && (
+                <section id="ninja-reviews" className={`flex flex-col lg:flex-row gap-8 lg:gap-12 scroll-mt-24 ${isNinja ? 'pt-6 border-t border-gray-100' : ''}`}>
                   {/* Left Column: Rating Score & Submit Form */}
                   <div className="w-full lg:w-5/12">
                     {/* Score summary */}
@@ -1421,7 +1534,7 @@ export default function Product() {
                       </div>
                     )}
                   </div>
-                </div>
+                </section>
               )}
             </div>
           </div>
@@ -1452,7 +1565,7 @@ export default function Product() {
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <img 
                 src={selectedMedia.url || product.image} 
-                alt={product.name} 
+                alt={ninjaProfile?.mainImageAlt || product.name} 
                 className="w-11 h-11 rounded-xl object-contain bg-gray-50 border border-gray-200/90 shrink-0 p-0.5" 
               />
               <div className="flex flex-col min-w-0">

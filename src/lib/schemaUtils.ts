@@ -1,3 +1,5 @@
+import { normalizeProductFeatures, isNinjaProduct, getNinjaProductSeoProfile } from '../utils/ninjaSeo.js';
+
 export function buildBreadcrumbSchema(items: { name: string; item: string }[]) {
   if (!items || items.length < 2) return null;
   return {
@@ -110,7 +112,10 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
   };
   const cleanName = truncateName(product.name || 'Produit ZORANDO', 150);
 
-  const brandName = (product.brand_name || (product.brand && product.brand.name) || "ZORANDO").trim();
+  const isNinja = isNinjaProduct(product);
+  const ninjaProfile = isNinja ? getNinjaProductSeoProfile(product) : null;
+  const rawBrandName = (product.brand_name || (product.brand && product.brand.name) || "ZORANDO").trim();
+  const brandName = isNinja ? 'Ninja' : rawBrandName;
 
   // Clean description: strip HTML, 5000 max, fallback to default format if empty
   let rawDescription = '';
@@ -132,8 +137,12 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
     .trim();
 
   if (!cleanDesc) {
-    cleanDesc = `${cleanName} - ${brandName} - disponible en Algérie chez ZORANDO`;
-  } else if (cleanDesc.length > 5000) {
+    cleanDesc = ninjaProfile?.editorialSummary || `${cleanName} - ${brandName} - disponible en Algérie chez ZORANDO`;
+  } else if (ninjaProfile?.editorialSummary && cleanDesc.length < 700) {
+    cleanDesc = `${ninjaProfile.editorialSummary} ${cleanDesc}`;
+  }
+
+  if (cleanDesc.length > 5000) {
     let cutDesc = cleanDesc.substring(0, 5000);
     const lastSpace = cutDesc.lastIndexOf(' ');
     if (lastSpace > 0) cutDesc = cutDesc.substring(0, lastSpace);
@@ -145,7 +154,8 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
     ? String(product.sku).trim() 
     : (product.id ? String(product.id) : undefined);
 
-  // MPN: modèle (ex. KM-1260) si disponible
+  // MPN: modèle (ex. KM-1260, AF500EU, SL400EU) si disponible (après normalisation des tabulations)
+  const normalizedFeatures = normalizeProductFeatures(product.features);
   let mpn: string | undefined = undefined;
   if (product.mpn && String(product.mpn).trim()) {
     mpn = String(product.mpn).trim();
@@ -153,16 +163,16 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
     mpn = String(product.model).trim();
   } else if (product.model_number && String(product.model_number).trim()) {
     mpn = String(product.model_number).trim();
-  } else if (Array.isArray(product.features)) {
-    const modelFeature = product.features.find((f: any) => 
-      f && typeof f.key === 'string' && /^(mod[eè]le|model|référence|ref)$/i.test(f.key.trim())
+  } else if (normalizedFeatures.length > 0) {
+    const modelFeature = normalizedFeatures.find((f) => 
+      /^(mod[eè]le|model|référence|ref)$/i.test(f.key.trim())
     );
     if (modelFeature && modelFeature.value && String(modelFeature.value).trim()) {
-      mpn = String(modelFeature.value).trim();
+      mpn = String(modelFeature.value).replace(/\s*\(série\)\s*/i, '').trim();
     }
   }
   if (!mpn && product.name) {
-    const match = product.name.match(/\b(KM[- ]?[0-9A-Z]{2,6}|MS[- ]?[0-9A-Z]{2,6}|PC[- ]?[0-9A-Z]{2,6}|[A-Z]{2,4}[-][0-9A-Z]{2,6})\b/i);
+    const match = product.name.match(/\b(KM[- ]?[0-9A-Z]{2,6}|MS[- ]?[0-9A-Z]{2,6}|PC[- ]?[0-9A-Z]{2,6}|[A-Z]{2,4}[-]?[0-9]{2,4}EU|[A-Z]{2,4}[-][0-9A-Z]{2,6})\b/i);
     if (match && match[1]) {
       mpn = match[1].replace(' ', '-').toUpperCase();
     }
@@ -304,6 +314,10 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
     return result;
   };
 
+  const categoryText = [product.category_name, product.subcategory_name, product.sub_subcategory_name]
+    .filter((v) => typeof v === 'string' && v.trim().length > 0)
+    .join(' > ') || undefined;
+
   const schema: any = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -313,6 +327,7 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
     "sku": sku,
     "mpn": mpn,
     "gtin": gtin,
+    "category": categoryText,
     "brand": {
       "@type": "Brand",
       "name": brandName
@@ -323,6 +338,112 @@ export function buildProductSchema(product: any, reviews: any[], currentUrl: str
   };
 
   return cleanSchema(schema);
+}
+
+export function buildFAQPageSchema(faqItems: Array<{ q: string; a: string }>) {
+  if (!Array.isArray(faqItems) || faqItems.length === 0) return null;
+  const valid = faqItems.filter((item) => item?.q?.trim() && item?.a?.trim());
+  if (valid.length === 0) return null;
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": valid.map((item) => ({
+      "@type": "Question",
+      "name": item.q.trim(),
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": item.a.trim()
+      }
+    }))
+  };
+}
+
+export function buildCollectionBrandSchema(options: {
+  name: string;
+  description: string;
+  url: string;
+  brandName: string;
+  products: any[];
+  baseUrl?: string;
+}) {
+  const { name, description, url, brandName, products, baseUrl = 'https://www.zorando.com' } = options;
+  const now = new Date();
+  const oneYearLater = new Date(now);
+  oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
+  const priceValidUntil = oneYearLater.toISOString().split('T')[0];
+
+  const itemListElements = (Array.isArray(products) ? products : [])
+    .filter((p) => p && p.slug && p.name)
+    .map((p, index) => {
+      let isPromo = false;
+      const rawPrice = Number(p.price);
+      const rawPromo = Number(p.promo_price);
+      if (!isNaN(rawPromo) && rawPromo > 0 && rawPromo < rawPrice) {
+        isPromo = true;
+        if (p.promo_price_start_date && new Date(p.promo_price_start_date) > now) isPromo = false;
+        if (p.promo_price_end_date && new Date(p.promo_price_end_date) < now) isPromo = false;
+      }
+      const activePrice = isPromo ? rawPromo : rawPrice;
+      const formattedPrice = !isNaN(activePrice) && activePrice > 0
+        ? (Number.isInteger(activePrice) ? String(activePrice) : activePrice.toFixed(2))
+        : undefined;
+      const prodUrl = `${baseUrl}/product/${p.slug}`;
+      let prodImg = typeof p.image === 'string' && !p.image.startsWith('data:image') ? p.image.trim() : '';
+      if (prodImg && prodImg.startsWith('/')) prodImg = `${baseUrl}${prodImg}`;
+      const inStock = Number(p.stock) > 0;
+
+      const productEntry: any = {
+        "@type": "Product",
+        "name": String(p.name).trim(),
+        "url": prodUrl,
+        "brand": { "@type": "Brand", "name": brandName },
+        "sku": p.sku ? String(p.sku) : String(p.id)
+      };
+      if (prodImg) productEntry.image = prodImg;
+      if (formattedPrice) {
+        productEntry.offers = {
+          "@type": "Offer",
+          "url": prodUrl,
+          "priceCurrency": "DZD",
+          "price": formattedPrice,
+          "priceValidUntil": priceValidUntil,
+          "availability": inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+          "itemCondition": "https://schema.org/NewCondition"
+        };
+      }
+
+      return {
+        "@type": "ListItem",
+        "position": index + 1,
+        "url": prodUrl,
+        "item": productEntry
+      };
+    });
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "name": name,
+    "description": description,
+    "url": url,
+    "inLanguage": "fr-DZ",
+    "isPartOf": {
+      "@type": "WebSite",
+      "name": "ZORANDO",
+      "url": baseUrl
+    },
+    "publisher": {
+      "@type": "OnlineStore",
+      "name": "ZORANDO",
+      "url": baseUrl
+    },
+    "mainEntity": {
+      "@type": "ItemList",
+      "name": name,
+      "numberOfItems": itemListElements.length,
+      "itemListElement": itemListElements
+    }
+  };
 }
 
 export function buildOrganizationSchema(baseUrl: string = 'https://www.zorando.com') {

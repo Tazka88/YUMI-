@@ -4,7 +4,32 @@ import { ProductCard } from '../components/ProductCard';
 import SEO from '../components/SEO';
 import { Product } from '../store/cartStore';
 import { fetchWithCache } from '../lib/utils';
-import { ChevronRight, BookOpen, ArrowRight } from 'lucide-react';
+import { formatPrice } from '../utils/formatPrice';
+import {
+  buildCollectionBrandSchema,
+  buildFAQPageSchema,
+  buildOrganizationSchema
+} from '../lib/schemaUtils';
+import {
+  isNinjaBrandSlug,
+  NINJA_BRAND_SEO,
+  NINJA_CATEGORY_SEO,
+  NINJA_AIRFRYER_COMPARISON_SPECS,
+  NINJA_BRAND_BLOGS,
+  NINJA_BRAND_FAQ
+} from '../utils/ninjaSeo';
+import {
+  ChevronRight,
+  BookOpen,
+  ArrowRight,
+  Truck,
+  Banknote,
+  ShieldCheck,
+  RotateCcw,
+  CheckCircle2,
+  Scale,
+  ArrowDown
+} from 'lucide-react';
 
 interface ExtractedCategory {
   id: number;
@@ -89,6 +114,26 @@ export default function BrandProducts() {
     if (!categorySlug) return null;
     return brandCategories.find(c => c.slug === categorySlug) || null;
   }, [brandCategories, categorySlug]);
+
+  const ninjaProductsById = useMemo(() => {
+    const map = new Map<number, Product>();
+    displayedProducts.forEach((p) => {
+      map.set(Number(p.id), p);
+    });
+    return map;
+  }, [displayedProducts]);
+
+  const inStockNinjaCount = useMemo(
+    () => displayedProducts.filter((p) => Number(p.stock) > 0).length,
+    [displayedProducts]
+  );
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const ssrSchema = document.getElementById('zorando-ssr-schema');
+      if (ssrSchema) ssrSchema.remove();
+    }
+  }, [slug, categorySlug]);
 
   if (loading) {
     return (
@@ -191,8 +236,158 @@ const SCHALLENGE_FAQ = [
 ];
 
 
+  const isNinjaBrand = isNinjaBrandSlug(brand.slug);
+  const ninjaCatSeo = isNinjaBrand && currentCategory ? NINJA_CATEGORY_SEO[currentCategory.slug] : null;
+
+  const renderNinjaAirFryerComparisonTable = (titleText = 'Comparatif des Air Fryers Ninja disponibles sur Zorando') => (
+    <section className="mt-10 bg-white rounded-2xl shadow-sm border border-gray-100 p-5 md:p-8" aria-labelledby="ninja-comparison-heading">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+        <div>
+          <h2 id="ninja-comparison-heading" className="text-xl md:text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <Scale className="w-5 h-5 text-orange-500 shrink-0" />
+            <span>{titleText}</span>
+          </h2>
+          <p className="text-sm text-gray-600 mt-1">
+            Données issues des fiches produits Zorando : comparez capacités, puissances, cuves et tarifs en dinars algériens (DZD).
+          </p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-gray-200">
+        <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[780px]">
+          <thead className="bg-gray-900 text-white">
+            <tr>
+              <th className="py-3 px-3.5 font-bold">Modèle</th>
+              <th className="py-3 px-3 font-bold">Référence</th>
+              <th className="py-3 px-3 font-bold">Capacité</th>
+              <th className="py-3 px-3 font-bold">Puissance</th>
+              <th className="py-3 px-3 font-bold">Configuration / Cuves</th>
+              <th className="py-3 px-3 font-bold">Programmes</th>
+              <th className="py-3 px-3 font-bold">Prix Zorando</th>
+              <th className="py-3 px-3 font-bold">Stock</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {NINJA_AIRFRYER_COMPARISON_SPECS.map((spec, idx) => {
+              const liveProd = ninjaProductsById.get(spec.productId);
+              const now = new Date();
+              const hasPromo =
+                liveProd &&
+                liveProd.promo_price != null &&
+                Number(liveProd.promo_price) > 0 &&
+                Number(liveProd.promo_price) < Number(liveProd.price) &&
+                (!liveProd.promo_price_start_date || new Date(liveProd.promo_price_start_date) <= now) &&
+                (!liveProd.promo_price_end_date || new Date(liveProd.promo_price_end_date) >= now);
+              const activePrice = liveProd ? (hasPromo ? Number(liveProd.promo_price) : Number(liveProd.price)) : null;
+              const isAvail = liveProd ? Number(liveProd.stock) > 0 : null;
+
+              return (
+                <tr key={spec.productId} className={idx % 2 === 0 ? 'bg-white hover:bg-orange-50/40' : 'bg-gray-50/60 hover:bg-orange-50/40'}>
+                  <td className="py-3 px-3.5 font-bold text-gray-900">
+                    <Link to={`/product/${spec.slug}`} className="text-gray-900 hover:text-orange-600 underline decoration-gray-300 underline-offset-2">
+                      {spec.modelName}
+                    </Link>
+                  </td>
+                  <td className="py-3 px-3 font-mono text-xs text-gray-700">{spec.reference}</td>
+                  <td className="py-3 px-3 font-semibold text-gray-800">{spec.capacity}</td>
+                  <td className="py-3 px-3 text-gray-700">{spec.power}</td>
+                  <td className="py-3 px-3 text-gray-700">{spec.configuration}</td>
+                  <td className="py-3 px-3 text-gray-700">{spec.programs}</td>
+                  <td className="py-3 px-3 font-bold text-orange-600 whitespace-nowrap">
+                    {activePrice !== null ? (
+                      <>
+                        {formatPrice(activePrice)}
+                        {hasPromo && liveProd && (
+                          <span className="block text-[11px] font-normal text-gray-400 line-through">
+                            {formatPrice(Number(liveProd.price))}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <Link to={`/product/${spec.slug}`} className="text-orange-600 hover:underline">Voir fiche</Link>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    {isAvail === null ? (
+                      <span className="text-xs text-gray-500">Voir fiche</span>
+                    ) : isAvail ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        En stock ({liveProd?.stock})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+                        Rupture
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+
   let bottomSeoContent = null;
-  if (currentCategory) {
+  if (isNinjaBrand && currentCategory && ninjaCatSeo) {
+    h1Title = ninjaCatSeo.h1;
+    pageTitle = ninjaCatSeo.title;
+    metaDescription = ninjaCatSeo.description;
+    seoIntro = (
+      <div className="prose prose-sm max-w-none text-gray-200 mb-4">
+        <p>{ninjaCatSeo.intro}</p>
+      </div>
+    );
+    bottomSeoContent = (
+      <div className="mt-10 space-y-8">
+        {currentCategory.slug === 'air-fryers' && renderNinjaAirFryerComparisonTable()}
+
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
+          <h2 className="text-xl md:text-2xl font-bold text-gray-900 mb-4">{ninjaCatSeo.guideTitle}</h2>
+          <div className="space-y-3 text-sm sm:text-base text-gray-700 leading-relaxed">
+            {ninjaCatSeo.guideBody.map((para, i) => (
+              <p key={i}>{para}</p>
+            ))}
+          </div>
+          <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-3 text-sm">
+            <Link to={`/brands/${brand.slug}`} className="inline-flex items-center gap-1.5 font-semibold text-orange-600 hover:underline">
+              Tous les appareils Ninja sur Zorando <ChevronRight className="w-4 h-4" />
+            </Link>
+            {currentCategory.slug !== 'air-fryers' && (
+              <Link to={`/brands/${brand.slug}/air-fryers`} className="inline-flex items-center gap-1.5 font-semibold text-gray-700 hover:text-orange-600">
+                Voir les Air Fryers Ninja <ChevronRight className="w-4 h-4" />
+              </Link>
+            )}
+            {currentCategory.slug !== 'bouilloires' && (
+              <Link to={`/brands/${brand.slug}/bouilloires`} className="inline-flex items-center gap-1.5 font-semibold text-gray-700 hover:text-orange-600">
+                Voir les bouilloires Ninja <ChevronRight className="w-4 h-4" />
+              </Link>
+            )}
+          </div>
+        </section>
+
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
+          <h2 className="text-xl md:text-2xl font-bold text-gray-900 mb-5">
+            FAQ – {currentCategory.name} Ninja en Algérie
+          </h2>
+          <div className="space-y-3">
+            {ninjaCatSeo.faq.map((item, idx) => (
+              <details key={idx} className="group border border-gray-200 rounded-xl p-4 bg-gray-50/50 open:bg-white" open={idx === 0}>
+                <summary className="font-bold text-gray-900 cursor-pointer list-none flex justify-between items-center select-none text-sm sm:text-base">
+                  <span>{item.q}</span>
+                  <span className="text-orange-500 font-bold text-xl ml-2 transition-transform group-open:rotate-45">+</span>
+                </summary>
+                <p className="mt-3 text-sm text-gray-700 leading-relaxed border-t border-gray-100 pt-3">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+      </div>
+    );
+  } else if (currentCategory) {
     const catName = currentCategory.name;
     h1Title = `${catName} ${brand.name} en Algérie`;
     pageTitle = `${catName} ${brand.name} en Algérie | Prix & Achat | ZORANDO`;
@@ -641,6 +836,188 @@ const ROBUSTE_BLOGS = [
         </div>
       </div>
     );
+  } else if (isNinjaBrand) {
+    h1Title = NINJA_BRAND_SEO.h1;
+    pageTitle = NINJA_BRAND_SEO.title;
+    metaDescription = NINJA_BRAND_SEO.description;
+    seoIntro = (
+      <p className="text-sm sm:text-base text-gray-200 leading-relaxed max-w-3xl">
+        {NINJA_BRAND_SEO.heroSubtitle}
+      </p>
+    );
+
+    bottomSeoContent = (
+      <div className="mt-10 space-y-10">
+        {/* Tableau comparatif vérifié des Air Fryers Ninja */}
+        {renderNinjaAirFryerComparisonTable()}
+
+        {/* Section D : Pourquoi acheter sur Zorando ? */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8" aria-labelledby="ninja-why-zorando">
+          <h2 id="ninja-why-zorando" className="text-xl md:text-2xl font-bold text-gray-900 mb-2">
+            Pourquoi commander vos appareils Ninja sur Zorando en Algérie ?
+          </h2>
+          <p className="text-sm text-gray-600 mb-6">
+            Zorando agit comme vendeur e-commerce indépendant en Algérie avec des conditions claires, des prix affichés en dinars algériens et une expédition nationale.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <div className="w-10 h-10 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center mb-3">
+                <Truck className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-gray-900 text-sm mb-1">Livraison 58 wilayas</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Expédition à domicile ou en point relais partout en Algérie après confirmation téléphonique.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <div className="w-10 h-10 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
+                <Banknote className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-gray-900 text-sm mb-1">Paiement à la livraison</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Réglez votre commande en espèces à la réception, sans carte bancaire requise en ligne.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <div className="w-10 h-10 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center mb-3">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-gray-900 text-sm mb-1">Prix transparents en DZD</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Tarifs réels et promotions datées affichés sur chaque fiche produit, avec stock indiqué en temps réel.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <div className="w-10 h-10 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center mb-3">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-gray-900 text-sm mb-1">Retour sous 7 jours</h3>
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Vérification avant envoi et échange ou retour sous 7 jours en cas de défaut ou de non-conformité.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Section E : Guide d'achat & Réponses directes (GEO) */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8" aria-labelledby="ninja-buying-guide">
+          <h2 id="ninja-buying-guide" className="text-xl md:text-2xl font-bold text-gray-900 mb-6">
+            Guide d’achat Ninja en Algérie : comment bien choisir votre appareil ?
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm text-gray-700 leading-relaxed">
+            <div className="p-5 rounded-xl bg-gray-50/70 border border-gray-100">
+              <h3 className="font-bold text-gray-900 text-base mb-2">
+                1. Quelle capacité d’Air Fryer Ninja selon la taille de votre foyer ?
+              </h3>
+              <p>
+                Pour 2 à 4 personnes ou une cuisine compacte, le <strong>Ninja MAX AF180EU (6,2 L, 2000 W)</strong> et le portable en verre <strong>CRISPi FN202EU (1700 W)</strong> répondent aux besoins quotidiens. Pour 5 personnes et plus, privilégiez les formats <strong>9,5 L à 10,4 L</strong> : Foodi MAX AF451EU, Double Stack XL SL400EU ou Foodi Flex AF500EU.
+              </p>
+            </div>
+            <div className="p-5 rounded-xl bg-gray-50/70 border border-gray-100">
+              <h3 className="font-bold text-gray-900 text-base mb-2">
+                2. DualZone classique, Foodi Flex MegaZone ou Double Stack vertical ?
+              </h3>
+              <p>
+                Le <strong>Foodi Flex AF500EU (10,4 L)</strong> dispose d’un séparateur amovible pour passer de 2 zones de 5,2 L à un seul bac MegaZone. Le <strong>Double Stack XL SL400EU (9,5 L)</strong> empile ses 2 tiroirs verticalement (4 hauteurs de cuisson) pour réduire l’encombrement en largeur. Le <strong>Foodi MAX AF451EU (9,5 L)</strong> ajoute une thermosonde Smart Cook pour les viandes.
+              </p>
+            </div>
+            <div className="p-5 rounded-xl bg-gray-50/70 border border-gray-100">
+              <h3 className="font-bold text-gray-900 text-base mb-2">
+                3. Cuves en verre Ninja CRISPi vs tiroirs antiadhésifs
+              </h3>
+              <p>
+                Les modèles <strong>CRISPi (FN202EU, AS090EU PRO XL, DD102EU DualZone)</strong> utilisent des récipients en verre borosilicate CleanCrisp annoncés sans PFAS ni PTFE, avec couvercles pour conserver directement au réfrigérateur. Les séries Foodi/Double Stack privilégient de grands tiroirs légers à manipuler au quotidien.
+              </p>
+            </div>
+            <div className="p-5 rounded-xl bg-gray-50/70 border border-gray-100">
+              <h3 className="font-bold text-gray-900 text-base mb-2">
+                4. Bouilloire de précision Ninja KT200EU (1,7 L)
+              </h3>
+              <p>
+                La bouilloire <strong>Ninja Perfect Temperature KT200EU</strong> (2520–3000 W) propose 6 préréglages de 60 à 100 °C, un réglage manuel dès 40 °C par paliers de 5 °C sur écran LED et un maintien au chaud de 30 minutes, pratique pour le thé, les infusions ou le café.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Guides & Articles Blog Ninja */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8" aria-labelledby="ninja-blog-heading">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div>
+              <h2 id="ninja-blog-heading" className="text-xl md:text-2xl font-bold text-gray-900 flex items-center gap-2">
+                <BookOpen className="w-6 h-6 text-orange-500" />
+                <span>Guides d’achat & tests Ninja en Algérie</span>
+              </h2>
+              <p className="text-sm text-gray-500 mt-1">
+                Comparatifs détaillés et analyses de modèles Ninja publiés sur le blog Zorando.
+              </p>
+            </div>
+            <Link
+              to="/blog"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-orange-600 hover:text-orange-700 whitespace-nowrap"
+            >
+              Voir tout le blog <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+            {NINJA_BRAND_BLOGS.map((item) => (
+              <Link
+                key={item.slug}
+                to={`/blog/${item.slug}`}
+                className="group flex flex-col bg-gray-50 rounded-xl overflow-hidden border border-gray-200 hover:border-orange-300 hover:shadow-md transition-all duration-200"
+              >
+                <div className="relative aspect-video w-full bg-white overflow-hidden">
+                  <img
+                    src={item.image}
+                    alt={item.title}
+                    className="w-full h-full object-contain p-2 group-hover:scale-105 transition-transform duration-300"
+                    loading="lazy"
+                  />
+                  <span className="absolute top-2 left-2 bg-orange-500 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-sm">
+                    {item.badge}
+                  </span>
+                </div>
+                <div className="p-4 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-bold text-gray-900 text-sm group-hover:text-orange-600 transition-colors line-clamp-2">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs text-gray-600 mt-2 line-clamp-3 leading-relaxed">
+                      {item.excerpt}
+                    </p>
+                  </div>
+                  <div className="mt-4 pt-3 border-t border-gray-200/60 flex items-center justify-between text-xs font-semibold text-orange-600">
+                    <span>Lire l’article</span>
+                    <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Section F : FAQ Ninja */}
+        <section className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8" aria-labelledby="ninja-faq-heading">
+          <h2 id="ninja-faq-heading" className="text-xl md:text-2xl font-bold text-gray-900 mb-6">
+            Foire Aux Questions – Appareils Ninja en Algérie
+          </h2>
+          <div className="space-y-3">
+            {NINJA_BRAND_FAQ.map((item, idx) => (
+              <details key={idx} className="group border border-gray-200 rounded-xl p-4 transition-colors hover:border-orange-200 bg-gray-50/50 open:bg-white" open={idx < 2}>
+                <summary className="font-bold text-gray-900 cursor-pointer list-none flex justify-between items-center select-none text-sm sm:text-base">
+                  <span>{item.q}</span>
+                  <span className="text-orange-500 font-bold text-xl ml-2 transition-transform group-open:rotate-45">+</span>
+                </summary>
+                <p className="mt-3 text-sm text-gray-700 leading-relaxed border-t border-gray-100 pt-3">
+                  {item.a}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+      </div>
+    );
   } else {
     h1Title = brand.h1_title || `${brand.name} Algérie – Tous les produits ${brand.name}`;
     pageTitle = brand.seo_title || `${brand.name} Algérie – Catalogue de produits | Zorando`;
@@ -672,7 +1049,35 @@ const ROBUSTE_BLOGS = [
   };
   schemaData.push(breadcrumbSchema);
 
-  if (!isCategoryPage) {
+  if (isNinjaBrand) {
+    const collectionSchema = buildCollectionBrandSchema({
+      name: h1Title,
+      description: metaDescription,
+      url: canonicalUrl,
+      brandName: 'Ninja',
+      products: displayedProducts,
+      baseUrl: 'https://www.zorando.com'
+    });
+    if (collectionSchema) schemaData.push(collectionSchema);
+
+    if (!isCategoryPage) {
+      schemaData.push({
+        "@context": "https://schema.org",
+        "@type": "Brand",
+        "name": "Ninja",
+        "url": `https://www.zorando.com/brands/${brand.slug}`,
+        "logo": brand.image || undefined
+      });
+    }
+
+    const orgSchema = buildOrganizationSchema('https://www.zorando.com');
+    if (orgSchema) schemaData.push(orgSchema);
+
+    const faqSchema = buildFAQPageSchema(
+      isCategoryPage && ninjaCatSeo ? ninjaCatSeo.faq : NINJA_BRAND_FAQ
+    );
+    if (faqSchema) schemaData.push(faqSchema);
+  } else if (!isCategoryPage) {
     schemaData.push({
       "@context": "https://schema.org",
       "@type": "Brand",
@@ -739,36 +1144,112 @@ const ROBUSTE_BLOGS = [
       </div>
 
       {/* Brand Header */}
-      <div className="bg-white rounded-xl shadow-sm p-6 md:p-8 mb-8 flex flex-col md:flex-row items-start md:items-center gap-6">
-        {brand.image ? (
-          <Link to={`/brands/${brand.slug}`} className="w-32 h-32 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-center shrink-0 hover:border-orange-200 transition-colors">
-            <img src={brand.image} alt={brand.name} className="w-full h-full object-contain p-[15px]" />
-          </Link>
-        ) : (
-          <Link to={`/brands/${brand.slug}`} className="w-32 h-32 bg-gray-100 rounded-xl border border-gray-200 flex items-center justify-center text-gray-400 shrink-0 p-[15px] hover:border-orange-200 transition-colors">
-            <span className="text-4xl font-bold text-gray-400">{brand.name.charAt(0)}</span>
-          </Link>
-        )}
-        
-        <div className="text-left flex-1">
-          <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-gray-900 mb-4">{h1Title}</h1>
-          
-          {/* SEO Natural Text */}
-          {seoIntro}
+      {isNinjaBrand ? (
+        <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-gray-950 via-gray-900 to-gray-800 text-white p-6 md:p-9 mb-8 shadow-md border border-gray-800">
+          <div className="flex flex-col md:flex-row items-start md:items-center gap-6">
+            <Link
+              to={`/brands/${brand.slug}`}
+              className="w-24 h-24 md:w-28 md:h-28 bg-white rounded-2xl border border-gray-200 flex items-center justify-center shrink-0 p-3 shadow-sm"
+            >
+              {brand.image ? (
+                <img src={brand.image} alt="Appareils Ninja sur Zorando Algérie" className="w-full h-full object-contain" />
+              ) : (
+                <span className="text-3xl font-black text-gray-900">NINJA</span>
+              )}
+            </Link>
 
-          <div className="mt-2 inline-flex items-center px-3 py-1 bg-orange-50 text-orange-600 rounded-full text-sm font-medium">
-            {displayedProducts.length} produit{displayedProducts.length !== 1 ? 's' : ''} {isCategoryPage ? 'dans cette catégorie' : 'au total'}
+            <div className="flex-1 text-left">
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/40 text-xs font-bold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {NINJA_BRAND_SEO.heroBadge}
+                </span>
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/10 text-gray-200 text-xs font-medium">
+                  {inStockNinjaCount} modèle{inStockNinjaCount > 1 ? 's' : ''} en stock • {displayedProducts.length} référencé{displayedProducts.length > 1 ? 's' : ''}
+                </span>
+              </div>
+
+              <h1 className="text-2xl md:text-3xl lg:text-4xl font-extrabold text-white tracking-tight mb-3">
+                {h1Title}
+              </h1>
+
+              {seoIntro}
+
+              <div className="mt-5 flex flex-wrap items-center gap-3">
+                <a
+                  href="#ninja-products"
+                  className="inline-flex items-center gap-2 bg-[#FF6B00] hover:bg-orange-600 text-white font-bold text-sm px-5 py-2.5 rounded-xl transition-colors shadow-sm"
+                >
+                  <span>Voir les appareils disponibles</span>
+                  <ArrowDown className="w-4 h-4" />
+                </a>
+                {isCategoryPage ? (
+                  <Link
+                    to={`/brands/${brand.slug}`}
+                    className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition-colors"
+                  >
+                    Tout le catalogue Ninja
+                  </Link>
+                ) : (
+                  brandCategories.map((cat) => (
+                    <Link
+                      key={cat.slug}
+                      to={`/brands/${brand.slug}/${cat.slug}`}
+                      className="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition-colors"
+                    >
+                      {cat.name} Ninja
+                    </Link>
+                  ))
+                )}
+              </div>
+
+              <p className="mt-4 text-xs text-gray-400 leading-relaxed max-w-3xl">
+                {NINJA_BRAND_SEO.disclaimer}
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <div className="bg-white rounded-xl shadow-sm p-6 md:p-8 mb-8 flex flex-col md:flex-row items-start md:items-center gap-6">
+          {brand.image ? (
+            <Link to={`/brands/${brand.slug}`} className="w-32 h-32 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-center shrink-0 hover:border-orange-200 transition-colors">
+              <img src={brand.image} alt={brand.name} className="w-full h-full object-contain p-[15px]" />
+            </Link>
+          ) : (
+            <Link to={`/brands/${brand.slug}`} className="w-32 h-32 bg-gray-100 rounded-xl border border-gray-200 flex items-center justify-center text-gray-400 shrink-0 p-[15px] hover:border-orange-200 transition-colors">
+              <span className="text-4xl font-bold text-gray-400">{brand.name.charAt(0)}</span>
+            </Link>
+          )}
+          
+          <div className="text-left flex-1">
+            <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-gray-900 mb-4">{h1Title}</h1>
+            
+            {/* SEO Natural Text */}
+            {seoIntro}
+
+            <div className="mt-2 inline-flex items-center px-3 py-1 bg-orange-50 text-orange-600 rounded-full text-sm font-medium">
+              {displayedProducts.length} produit{displayedProducts.length !== 1 ? 's' : ''} {isCategoryPage ? 'dans cette catégorie' : 'au total'}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Dynamic Brand Categories Section (Only on main brand page) */}
       {!isCategoryPage && brandCategories.length > 0 && (
         <div className="mb-10">
-          <h2 className="text-2xl font-bold text-gray-900 mb-6">Catégories {brand.name}</h2>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+            <h2 className="text-2xl font-bold text-gray-900">
+              {isNinjaBrand ? 'Catégories Ninja disponibles sur Zorando' : `Catégories ${brand.name}`}
+            </h2>
+            {isNinjaBrand && (
+              <p className="text-xs text-gray-500">
+                Tous les Air Fryers (y compris le modèle CRISPi PRO XL AS090EU) figurent dans le catalogue complet ci-dessous.
+              </p>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {brandCategories.map(cat => {
-              const cardTitle = `${cat.name} ${brand.name} Algérie`;
+              const cardTitle = isNinjaBrand ? `${cat.name} Ninja en Algérie` : `${cat.name} ${brand.name} Algérie`;
               const categoryImage = cat.image || BRAND_CATEGORY_IMAGES[cat.slug] || CATEGORY_PLACEHOLDER_IMAGE;
 
               return (
@@ -794,10 +1275,14 @@ const ROBUSTE_BLOGS = [
                   </div>
                   <h3 className="text-lg font-bold text-gray-800 mb-2">{cardTitle}</h3>
                   <p className="text-sm text-gray-500 mb-4 flex-1">
-                    Découvrez la gamme de {cat.name.toLowerCase()} {brand.name} disponible en Algérie.
+                    {isNinjaBrand && cat.slug === 'air-fryers'
+                      ? 'Friteuses sans huile DualZone, Foodi Flex 10,4 L, Double Stack XL, Foodi MAX et cuves en verre CRISPi.'
+                      : isNinjaBrand && cat.slug === 'bouilloires'
+                      ? 'Bouilloires électriques sans fil à température réglable et maintien au chaud, dont Ninja KT200EU 1,7 L.'
+                      : `Découvrez la gamme de ${cat.name.toLowerCase()} ${brand.name} disponible en Algérie.`}
                   </p>
                   <span className="inline-flex items-center text-sm font-bold text-orange-600 group-hover:text-orange-700">
-                    Voir les {cat.name.toLowerCase()} {brand.name}
+                    Voir les {cat.name.toLowerCase()} {isNinjaBrand ? 'Ninja' : brand.name}
                     <ChevronRight size={16} className="ml-1" />
                   </span>
                 </Link>
@@ -808,11 +1293,17 @@ const ROBUSTE_BLOGS = [
       )}
 
       {/* Products Area */}
-      <div className="flex flex-col lg:flex-row gap-6 md:gap-8 items-start">
+      <div id="ninja-products" className="flex flex-col lg:flex-row gap-6 md:gap-8 items-start scroll-mt-24">
         <div className="flex-1 w-full">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-xl font-bold text-gray-900">
-              {isCategoryPage ? `Tous les produits ${currentCategory.name} ${brand.name}` : `Tous les produits ${brand.name}`}
+              {isNinjaBrand
+                ? isCategoryPage
+                  ? `Modèles ${currentCategory.name} Ninja disponibles sur Zorando`
+                  : 'Tous les appareils Ninja disponibles sur Zorando'
+                : isCategoryPage
+                ? `Tous les produits ${currentCategory.name} ${brand.name}`
+                : `Tous les produits ${brand.name}`}
             </h2>
           </div>
 
@@ -837,7 +1328,7 @@ const ROBUSTE_BLOGS = [
         </div>
 
         {/* Existing SEO Sidebar Content (fallback if brand has custom HTML) */}
-        {!isCategoryPage && brand.seo_content && brand.slug !== 'electromenager-robuste-algerie' && (
+        {!isCategoryPage && brand.seo_content && brand.slug !== 'electromenager-robuste-algerie' && !isNinjaBrand && (
           <div className="w-full lg:w-[320px] xl:w-[380px] shrink-0 mt-8 lg:mt-0">
             <div className="bg-gray-50 rounded-xl p-6 border border-gray-100 seo-description sticky top-24">
               <div dangerouslySetInnerHTML={{ __html: brand.seo_content }} />

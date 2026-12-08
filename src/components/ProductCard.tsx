@@ -91,6 +91,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
           ) : !isOutOfStock && hasVariations ? (
             <Link
               to={`/product/${product.slug}`}
+              state={isFlashSale ? { isFlashSale: true } : undefined}
               className="w-8 h-8 rounded-full bg-neutral-800/90 hover:bg-[#FF6A00] text-white flex items-center justify-center shadow-sm transition-colors duration-200 active:scale-90"
               title="Choisir les options"
               aria-label="Choisir les options"
@@ -118,7 +119,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
           </button>
         </div>
 
-        <Link to={`/product/${product.slug}`} className="block w-full h-full">
+        <Link to={`/product/${product.slug}`} state={isFlashSale ? { isFlashSale: true } : undefined} className="block w-full h-full">
           <img 
             src={getResizedImageUrl(product.image, 400) || `https://ui-avatars.com/api/?name=${encodeURIComponent(product.name)}&background=random&size=400`} 
             srcSet={product.image && product.image.startsWith('/api/images/') ? `${getResizedImageUrl(product.image, 200)} 200w, ${getResizedImageUrl(product.image, 300)} 300w, ${getResizedImageUrl(product.image, 400)} 400w, ${getResizedImageUrl(product.image, 600)} 600w` : undefined}
@@ -145,7 +146,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
       </div>
       
       <div className="p-2.5 sm:p-3 flex flex-col flex-grow bg-white border-t border-gray-50">
-        <Link to={`/product/${product.slug}`} className="text-xs sm:text-[13px] text-gray-800 hover:text-[#FF6A00] line-clamp-2 mb-1.5 font-medium leading-snug min-h-[34px]">
+        <Link to={`/product/${product.slug}`} state={isFlashSale ? { isFlashSale: true } : undefined} className="text-xs sm:text-[13px] text-gray-800 hover:text-[#FF6A00] line-clamp-2 mb-1.5 font-medium leading-snug min-h-[34px]">
           {product.name}
         </Link>
 
@@ -198,6 +199,7 @@ export const ProductCard: React.FC<{ product: Product; priority?: boolean; isFla
             {hasVariations ? (
               <Link 
                 to={`/product/${product.slug}`}
+                state={isFlashSale ? { isFlashSale: true } : undefined}
                 className="w-full bg-gray-900 text-white py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-1.5"
               >
                 <span>Choisir les options</span>

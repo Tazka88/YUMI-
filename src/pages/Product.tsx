@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import { ShoppingCart, Star, ShieldCheck, Truck, RotateCcw, ThumbsUp, Facebook, Instagram, MessageCircle, CreditCard, ArrowDown, Phone, Play, Youtube, ChevronDown, ChevronUp, ChevronRight, HelpCircle, Camera, X, Heart, CheckCircle2, PhoneCall, Sparkles, ZoomIn, Award } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DOMPurify from 'dompurify';
@@ -9,6 +9,7 @@ import { useAuth } from '../lib/AuthContext';
 import { getSupabase } from '../lib/supabase';
 import { formatPrice } from '../utils/formatPrice';
 import { ProductCard } from '../components/ProductCard';
+import { FlashSaleProductBox } from '../components/FlashSaleProductBox';
 import SEO, { getCanonicalUrl } from '../components/SEO';
 import { buildProductSchema, buildBreadcrumbSchema, buildFAQPageSchema, smartTruncate } from '../lib/schemaUtils';
 import { isNinjaProduct, getNinjaProductSeoProfile, normalizeProductFeatures } from '../utils/ninjaSeo';
@@ -121,6 +122,9 @@ export default function Product() {
   const { user } = useAuth();
   const [showAuthModal, setShowAuthModal] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeIsFlashSale = Boolean((location.state as { isFlashSale?: boolean } | null)?.isFlashSale);
+  const [isHomeFlashSaleProduct, setIsHomeFlashSaleProduct] = useState<boolean>(routeIsFlashSale);
   const supabase = getSupabase();
 
   useEffect(() => {
@@ -136,6 +140,10 @@ export default function Product() {
   }, [slug]);
 
   useEffect(() => {
+    setIsHomeFlashSaleProduct(routeIsFlashSale);
+  }, [slug, routeIsFlashSale]);
+
+  useEffect(() => {
     const controller = new AbortController();
     fetchWithCache('/api/settings', { signal: controller.signal })
       .then(data => {
@@ -144,13 +152,40 @@ export default function Product() {
           ga: (data as any).ga_measurement_id || import.meta.env.VITE_GA_MEASUREMENT_ID || '',
           fb: (data as any).fb_pixel_id || import.meta.env.VITE_FB_PIXEL_ID || ''
         });
+        if (!routeIsFlashSale && product?.id) {
+          let flashMaxItems = 10;
+          let flashVisible = true;
+          try {
+            if ((data as any)?.home_sections) {
+              const sections = JSON.parse((data as any).home_sections);
+              if (Array.isArray(sections)) {
+                const flashSec = sections.find((s: any) => s.type === 'flash_sales');
+                if (flashSec) {
+                  flashVisible = Boolean(flashSec.isVisible);
+                  flashMaxItems = Math.max(1, Number(flashSec.maxItems) || 10);
+                }
+              }
+            }
+          } catch {}
+          if (flashVisible) {
+            const fetchLimit = Math.max(12, flashMaxItems);
+            fetchWithCache(`/api/products?promo_active=true&limit=${fetchLimit}`, { signal: controller.signal, maxAge: 60000 })
+              .then((promos) => {
+                if (Array.isArray(promos)) {
+                  const inFlash = promos.slice(0, flashMaxItems).some((p: any) => Number(p.id) === Number(product.id));
+                  if (inFlash) setIsHomeFlashSaleProduct(true);
+                }
+              })
+              .catch(() => {});
+          }
+        }
       })
       .catch(err => {
         if (err.name !== 'AbortError') console.error(err);
       });
       
     return () => controller.abort();
-  }, [slug]);
+  }, [slug, product?.id, routeIsFlashSale]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -391,7 +426,10 @@ export default function Product() {
   };
 
   const isPromo = (() => {
-    if (product.promo_price === null) return false;
+    if (product.promo_price === null || product.promo_price === undefined || product.promo_price === '') return false;
+    const promoNum = Number(product.promo_price);
+    const regularNum = Number(product.price);
+    if (isNaN(promoNum) || isNaN(regularNum) || promoNum <= 0 || promoNum >= regularNum) return false;
     const now = new Date();
     if (product.promo_price_start_date && new Date(product.promo_price_start_date) > now) return false;
     if (product.promo_price_end_date && new Date(product.promo_price_end_date) < now) return false;
@@ -401,6 +439,8 @@ export default function Product() {
   const currentPrice = isPromo ? product.promo_price! : product.price;
   const activePriceForDisplay = selectedVariation?.price || currentPrice;
   const hasVariationPrice = !!selectedVariation?.price;
+  const availableStockForDisplay = selectedVariation ? getVariationStock(selectedVariation) : (Number(product.stock) || 0);
+  const showFlashSaleBox = Boolean(isHomeFlashSaleProduct && isPromo && availableStockForDisplay > 0);
 
   const handleAddToCart = () => {
     if (validVariations.length > 0 && !selectedVariation) {
@@ -884,34 +924,44 @@ export default function Product() {
                 </div>
               </div>
 
-              {/* 4, 5, 6. Prix actuel très visible, ancien prix barré et badge de réduction */}
-              <div className="bg-gradient-to-br from-gray-50/90 to-orange-50/30 rounded-2xl p-4 sm:p-5 mb-6 border border-gray-100 shadow-2xs">
-                <div className="flex items-baseline gap-3 flex-wrap">
-                  {hasVariationPrice ? (
-                    <div className="flex flex-col">
-                      <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Prix de l'option choisie</span>
-                      <span className="text-3xl sm:text-4xl font-black text-[#FF6B00] tracking-tight">{formatPrice(activePriceForDisplay)}</span>
-                    </div>
-                  ) : isPromo ? (
-                    <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
-                      <span className="text-3xl sm:text-4xl font-black text-[#FF6B00] tracking-tight">
-                        {formatPrice(product.promo_price)}
-                      </span>
-                      <span className="text-lg sm:text-xl text-gray-400 line-through font-medium">
-                        {formatPrice(product.price)}
-                      </span>
-                      <span className="inline-flex items-center text-xs sm:text-sm font-black text-white bg-[#FF6B00] px-2.5 py-1 rounded-lg shadow-xs">
-                        -{discount}%
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col">
-                      <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Prix</span>
-                      <span className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">{formatPrice(product.price)}</span>
-                    </div>
-                  )}
+              {/* 4, 5, 6. Bloc Ventes Flash OU Prix actuel standard */}
+              {showFlashSaleBox ? (
+                <FlashSaleProductBox
+                  currentPrice={Number(activePriceForDisplay)}
+                  regularPrice={Number(product.price)}
+                  discount={hasVariationPrice ? 0 : discount}
+                  stock={availableStockForDisplay}
+                  isVariationPrice={hasVariationPrice}
+                />
+              ) : (
+                <div className="bg-gradient-to-br from-gray-50/90 to-orange-50/30 rounded-2xl p-4 sm:p-5 mb-6 border border-gray-100 shadow-2xs">
+                  <div className="flex items-baseline gap-3 flex-wrap">
+                    {hasVariationPrice ? (
+                      <div className="flex flex-col">
+                        <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Prix de l'option choisie</span>
+                        <span className="text-3xl sm:text-4xl font-black text-[#FF6B00] tracking-tight">{formatPrice(activePriceForDisplay)}</span>
+                      </div>
+                    ) : isPromo ? (
+                      <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+                        <span className="text-3xl sm:text-4xl font-black text-[#FF6B00] tracking-tight">
+                          {formatPrice(product.promo_price)}
+                        </span>
+                        <span className="text-lg sm:text-xl text-gray-400 line-through font-medium">
+                          {formatPrice(product.price)}
+                        </span>
+                        <span className="inline-flex items-center text-xs sm:text-sm font-black text-white bg-[#FF6B00] px-2.5 py-1 rounded-lg shadow-xs">
+                          -{discount}%
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-0.5">Prix</span>
+                        <span className="text-3xl sm:text-4xl font-black text-gray-900 tracking-tight">{formatPrice(product.price)}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* 7. Points forts du produit */}
               {product.key_points && Array.isArray(product.key_points) && product.key_points.length > 0 && (
@@ -932,22 +982,26 @@ export default function Product() {
               )}
 
               {/* 8. Disponibilité réelle du stock & Poids */}
-              <div className="flex items-center gap-3 mb-6 flex-wrap">
-                {product.stock > 0 ? (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-bold">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>En stock ({product.stock} exemplaires disponibles)</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-50 text-red-700 border border-red-200/80 text-xs font-bold">
-                    <span className="w-2 h-2 rounded-full bg-red-500"></span>
-                    <span>Rupture de stock temporaire</span>
-                  </div>
-                )}
-                {product.weight && Number(product.weight) > 0 && (
-                  <span className="text-xs text-gray-600 bg-gray-100 px-3 py-1.5 rounded-full font-medium">Poids : {product.weight} kg</span>
-                )}
-              </div>
+              {(!showFlashSaleBox || (product.weight && Number(product.weight) > 0)) && (
+                <div className="flex items-center gap-3 mb-6 flex-wrap">
+                  {!showFlashSaleBox && (
+                    product.stock > 0 ? (
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-bold">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span>En stock ({product.stock} exemplaires disponibles)</span>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-50 text-red-700 border border-red-200/80 text-xs font-bold">
+                        <span className="w-2 h-2 rounded-full bg-red-500"></span>
+                        <span>Rupture de stock temporaire</span>
+                      </div>
+                    )
+                  )}
+                  {product.weight && Number(product.weight) > 0 && (
+                    <span className="text-xs text-gray-600 bg-gray-100 px-3 py-1.5 rounded-full font-medium">Poids : {product.weight} kg</span>
+                  )}
+                </div>
+              )}
 
               {/* Options / Variations (Couleur, Taille...) */}
               {validVariations.length > 0 && (

@@ -439,9 +439,9 @@ const MasonryCategoryCard: React.FC<{ cat: any; index: number }> = ({ cat }) => 
   return (
     <Link
       to={`/category/${cat.slug}`}
-      className="group flex flex-col items-center text-center select-none active:scale-[0.97] transition-transform"
+      className="group w-[45%] sm:w-[30%] md:w-[22%] lg:w-[17.5%] flex flex-col items-center text-center select-none active:scale-[0.97] transition-transform"
     >
-      <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 xl:w-44 xl:h-44 rounded-full bg-gradient-to-br from-[#FF7A00] to-[#F68B1E] p-1.5 sm:p-2 shadow-lg group-hover:scale-105 group-hover:shadow-xl transition-all duration-300 flex items-center justify-center">
+      <div className="w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36 xl:w-40 xl:h-40 rounded-full bg-gradient-to-br from-[#FF7A00] to-[#F68B1E] p-1 sm:p-1.5 shadow-md group-hover:scale-105 group-hover:shadow-lg transition-all duration-300 flex items-center justify-center">
         <div className="w-full h-full rounded-full overflow-hidden bg-white flex items-center justify-center relative">
           {imageUrl ? (
             <img
@@ -456,7 +456,7 @@ const MasonryCategoryCard: React.FC<{ cat: any; index: number }> = ({ cat }) => 
           )}
         </div>
       </div>
-      <h3 className="text-white text-sm sm:text-base font-bold mt-3 leading-snug line-clamp-2 group-hover:text-orange-200 transition-colors max-w-[170px]">
+      <h3 className="text-gray-900 text-xs sm:text-sm font-bold mt-2.5 leading-snug line-clamp-2 group-hover:text-[#FF6B00] transition-colors max-w-[165px]">
         {cleanName}
       </h3>
     </Link>
@@ -905,30 +905,30 @@ export default function Home() {
         brandsCount={brands.length}
       />
 
-      {/* Categories Section - Dark Charcoal Circular Showcase */}
-      <section className="bg-[#4A4A4F] rounded-2xl p-5 sm:p-7 my-6 sm:my-8 shadow-sm">
-        <div className="flex items-center justify-between gap-3 mb-6 sm:mb-7">
+      {/* Categories Section - Clean White Compact Circular Showcase */}
+      <section className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 my-5 sm:my-6 shadow-[0_2px_10px_rgba(0,0,0,0.06)]">
+        <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
           <div className="min-w-0">
-            <h3 className="text-xl sm:text-2xl lg:text-[26px] font-extrabold text-white tracking-tight">Catégories</h3>
-            <p className="text-white/85 mt-0.5 text-xs sm:text-sm line-clamp-1">
+            <h3 className="text-lg sm:text-2xl font-extrabold text-gray-900 tracking-tight">Catégories</h3>
+            <p className="text-gray-500 mt-0.5 text-xs sm:text-sm line-clamp-1">
               Explorez nos univers et collections au meilleur prix en Algérie
             </p>
           </div>
           <Link
             to="/category/all"
-            className="inline-flex items-center gap-1 bg-white text-gray-900 hover:bg-gray-50 px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold shadow-xs transition shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1 bg-orange-50 text-[#FF6B00] border border-orange-200 hover:bg-[#FF6B00] hover:text-white px-3.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-bold shadow-xs transition-all shrink-0 whitespace-nowrap"
           >
             <span>Voir tout</span>
             <ChevronRight size={15} />
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-6 sm:gap-x-6 sm:gap-y-8">
+        <div className="flex flex-wrap justify-center gap-x-3 gap-y-4 sm:gap-x-5 sm:gap-y-5">
           {loadingCategories && categories.length === 0 ? (
             [...Array(5)].map((_, i) => (
-              <div key={i} className="flex flex-col items-center gap-3 animate-pulse">
-                <div className="w-28 h-28 sm:w-36 sm:h-36 md:w-40 md:h-40 xl:w-44 xl:h-44 rounded-full bg-white/15" />
-                <div className="h-3.5 w-24 bg-white/15 rounded" />
+              <div key={i} className="w-[45%] sm:w-[30%] md:w-[22%] lg:w-[17.5%] flex flex-col items-center gap-2.5 animate-pulse">
+                <div className="w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36 xl:w-40 xl:h-40 rounded-full bg-gray-200" />
+                <div className="h-3.5 w-24 bg-gray-200 rounded" />
               </div>
             ))
           ) : categories.length === 0 ? (

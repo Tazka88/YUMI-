@@ -879,6 +879,12 @@ export default function Product() {
                       {ninjaProfile.categoryLabel}
                     </Link>
                   )}
+                  {product.brand_warranty_label && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-3 py-1 rounded-full">
+                      <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                      <span>{product.brand_warranty_label}</span>
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -1178,6 +1184,20 @@ export default function Product() {
                           <span className="text-[11px] text-gray-500 leading-snug">Validation par appel avant chaque expédition</span>
                         </div>
                       </div>
+
+                      {product.brand_warranty_label && (
+                        <div className="sm:col-span-2 flex items-start gap-2.5 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <Award size={16} />
+                          </div>
+                          <div>
+                            <span className="font-extrabold text-emerald-950 block leading-tight">{product.brand_warranty_label}</span>
+                            <span className="text-[11px] text-emerald-800/80 leading-snug">
+                              Garantie officielle {product.brand_name ? `sur les produits ${isNinja ? 'Ninja' : product.brand_name}` : 'incluse sur cet article'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

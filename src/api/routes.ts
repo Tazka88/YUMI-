@@ -399,7 +399,7 @@ const BLOG_POSTS_LIST_COLS = `p.id, p.category_id, p.title, p.slug, p.excerpt, p
 const PRODUCT_IMAGES_COLS = `id, product_id, is_main, alt_text, image as image`;
 const CATEGORIES_COLS = `id, name, slug, image as image, slide_image as slide_image, mobile_slide_image as mobile_slide_image`;
 const SLIDER_IMAGES_COLS = `id, category_id, position, is_active, title, description, button_text, button_link, created_at, image_url as image_url, mobile_image_url as mobile_image_url`;
-const BRANDS_COLS = `id, name, slug, description, seo_title, seo_description, h1_title, seo_content, image as image`;
+const BRANDS_COLS = `id, name, slug, description, seo_title, seo_description, h1_title, seo_content, warranty_label, image as image`;
 const SUBCAT_COLS = `id, category_id, name, slug, image as image`;
 const SUB_SUBCAT_COLS = `id, subcategory_id, name, slug, image as image`;
 const SUB_SUB_SUBCAT_COLS = `id, sub_subcategory_id, name, slug, image as image`;
@@ -1516,7 +1516,7 @@ router.get('/products', async (req, res) => {
     }
 
     const products = await sql`
-      SELECT ${sql.unsafe(PRODUCT_LIST_COLS)}, COALESCE(p.brand_name, b.name) as brand_name, b.slug as brand_slug, CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
+      SELECT ${sql.unsafe(PRODUCT_LIST_COLS)}, COALESCE(p.brand_name, b.name) as brand_name, b.slug as brand_slug, b.warranty_label as brand_warranty_label, CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
       (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id) as reviews_count,
       (SELECT COALESCE(AVG(rating), 0) FROM reviews r WHERE r.product_id = p.id) as avg_rating
       FROM products p 
@@ -1607,7 +1607,7 @@ router.get('/products/:slug', async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
     const [product] = await sql`
-      SELECT ${sql.unsafe(PRODUCT_COLS)}, c.name as category_name, c.slug as category_slug, s.name as subcategory_name, s.slug as subcategory_slug, ss.name as sub_subcategory_name, ss.slug as sub_subcategory_slug, sss.name as sub_sub_subcategory_name, sss.slug as sub_sub_subcategory_slug, COALESCE(p.brand_name, b.name) as brand_name, b.slug as brand_slug, CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
+      SELECT ${sql.unsafe(PRODUCT_COLS)}, c.name as category_name, c.slug as category_slug, s.name as subcategory_name, s.slug as subcategory_slug, ss.name as sub_subcategory_name, ss.slug as sub_subcategory_slug, sss.name as sub_sub_subcategory_name, sss.slug as sub_sub_subcategory_slug, COALESCE(p.brand_name, b.name) as brand_name, b.slug as brand_slug, b.warranty_label as brand_warranty_label, CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
       (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id) as reviews_count,
       (SELECT COALESCE(AVG(rating), 0) FROM reviews r WHERE r.product_id = p.id) as avg_rating
       FROM products p 
@@ -4199,9 +4199,11 @@ router.put('/admin/categories/:id', authenticate, async (req, res) => {
 });
 
 router.post('/admin/brands', authenticate, async (req, res) => {
-  const { name, slug, image, description, seo_title, seo_description, h1_title, seo_content } = req.body;
+  const { name, slug, image, description, seo_title, seo_description, h1_title, seo_content, warranty_label } = req.body;
+  const cleanWarranty = typeof warranty_label === 'string' ? (warranty_label.trim().slice(0, 120) || null) : null;
   try {
-    const [info] = await sql`INSERT INTO brands (name, slug, image, description, seo_title, seo_description, h1_title, seo_content) VALUES (${name || ''}, ${slug || ''}, ${image || null}, ${description || null}, ${seo_title || null}, ${seo_description || null}, ${h1_title || null}, ${seo_content || null}) RETURNING id`;
+    const [info] = await sql`INSERT INTO brands (name, slug, image, description, seo_title, seo_description, h1_title, seo_content, warranty_label) VALUES (${name || ''}, ${slug || ''}, ${image || null}, ${description || null}, ${seo_title || null}, ${seo_description || null}, ${h1_title || null}, ${seo_content || null}, ${cleanWarranty}) RETURNING id`;
+    clearCache();
     res.json({ id: info.id });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create brand' });
@@ -4209,13 +4211,15 @@ router.post('/admin/brands', authenticate, async (req, res) => {
 });
 
 router.put('/admin/brands/:id', authenticate, async (req, res) => {
-  const { name, slug, image, description, seo_title, seo_description, h1_title, seo_content } = req.body;
+  const { name, slug, image, description, seo_title, seo_description, h1_title, seo_content, warranty_label } = req.body;
+  const cleanWarranty = typeof warranty_label === 'string' ? (warranty_label.trim().slice(0, 120) || null) : null;
   try {
     if (image && image.startsWith('/api/images/')) {
-      await sql`UPDATE brands SET name = ${name || ''}, slug = ${slug || ''}, description = ${description || null}, seo_title = ${seo_title || null}, seo_description = ${seo_description || null}, h1_title = ${h1_title || null}, seo_content = ${seo_content || null} WHERE id = ${req.params.id}`;
+      await sql`UPDATE brands SET name = ${name || ''}, slug = ${slug || ''}, description = ${description || null}, seo_title = ${seo_title || null}, seo_description = ${seo_description || null}, h1_title = ${h1_title || null}, seo_content = ${seo_content || null}, warranty_label = ${cleanWarranty} WHERE id = ${req.params.id}`;
     } else {
-      await sql`UPDATE brands SET name = ${name || ''}, slug = ${slug || ''}, image = ${image || null}, description = ${description || null}, seo_title = ${seo_title || null}, seo_description = ${seo_description || null}, h1_title = ${h1_title || null}, seo_content = ${seo_content || null} WHERE id = ${req.params.id}`;
+      await sql`UPDATE brands SET name = ${name || ''}, slug = ${slug || ''}, image = ${image || null}, description = ${description || null}, seo_title = ${seo_title || null}, seo_description = ${seo_description || null}, h1_title = ${h1_title || null}, seo_content = ${seo_content || null}, warranty_label = ${cleanWarranty} WHERE id = ${req.params.id}`;
     }
+    clearCache();
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update brand' });

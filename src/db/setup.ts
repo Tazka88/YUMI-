@@ -103,6 +103,7 @@ export async function setupDb() {
     ]);
     
     clearTimeout(timer!);
+    await sql`ALTER TABLE brands ADD COLUMN IF NOT EXISTS warranty_label TEXT`.catch(() => {});
     // Initialize schema
     const schemaPath = path.join(process.cwd(), 'src', 'db', 'schema.sql');
     if (fs.existsSync(schemaPath)) {

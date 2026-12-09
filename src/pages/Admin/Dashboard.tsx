@@ -9,7 +9,7 @@ import PageSettings from './PageSettings';
 import WilayasSettings from './WilayasSettings';
 import CommunesSettings from './CommunesSettings';
 import OfficesSettings from './OfficesSettings';
-import { FileText, MapPin, Search, LayoutGrid, List, Printer, Download, Truck, Building2, Mail, Navigation, ChevronDown, ChevronRight, LayoutTemplate, FolderTree, Layers, Sparkles, CheckCircle2, HelpCircle, Eye, SlidersHorizontal, Info, Globe, Tag, Network, Ticket } from 'lucide-react';
+import { FileText, MapPin, Search, LayoutGrid, List, Printer, Download, Truck, Building2, Mail, Navigation, ChevronDown, ChevronRight, LayoutTemplate, FolderTree, Layers, Sparkles, CheckCircle2, HelpCircle, Eye, SlidersHorizontal, Info, Globe, Tag, Network, Ticket, ShieldCheck } from 'lucide-react';
 import OrderKanban from './OrderKanban';
 import HeroVideoAdmin from './HeroVideoAdmin';
 import BlogAdmin from './BlogAdmin';
@@ -142,7 +142,7 @@ export default function AdminDashboard() {
     name: '', slug: '', sub_subcategory_id: '', image: ''
   });
   const [brandForm, setBrandForm] = useState({
-    name: '', slug: '', image: '', description: '', seo_title: '', seo_description: '', h1_title: '', seo_content: ''
+    name: '', slug: '', image: '', description: '', seo_title: '', seo_description: '', h1_title: '', seo_content: '', warranty_label: ''
   });
   const [settingsForm, setSettingsForm] = useState<Record<string, any>>({
     announcement_phone: '', announcement_text: '', announcement_bg_color: '#000000', announcement_text_color: '#ffffff', whatsapp_number: '', admin_email: '', site_logo: '', active_theme: 'normal'
@@ -1110,12 +1110,13 @@ const handleBulkDelivery = async () => {
         seo_title: brand.seo_title || '',
         seo_description: brand.seo_description || '',
         h1_title: brand.h1_title || '',
-        seo_content: brand.seo_content || ''
+        seo_content: brand.seo_content || '',
+        warranty_label: brand.warranty_label || ''
       });
     } else {
       setEditingBrand(null);
       setBrandForm({
-        name: '', slug: '', image: '', description: '', seo_title: '', seo_description: '', h1_title: '', seo_content: ''
+        name: '', slug: '', image: '', description: '', seo_title: '', seo_description: '', h1_title: '', seo_content: '', warranty_label: ''
       });
     }
     setIsBrandModalOpen(true);
@@ -1515,7 +1516,7 @@ const handleBulkDelivery = async () => {
 
       toast.success(editingBrand ? 'Marque modifiée avec succès' : 'Marque créée avec succès');
       setIsBrandModalOpen(false);
-      fetch('/api/brands')
+      fetch(`/api/brands?_t=${Date.now()}`, { cache: 'no-store' })
         .then(res => res.json())
         .then(data => { if (Array.isArray(data)) setBrands(data); })
         .catch(console.error);
@@ -1543,7 +1544,7 @@ const handleBulkDelivery = async () => {
           return;
         }
         
-        fetch('/api/brands')
+        fetch(`/api/brands?_t=${Date.now()}`, { cache: 'no-store' })
           .then(res => res.json())
           .then(data => { if (Array.isArray(data)) setBrands(data); })
           .catch(console.error);
@@ -3689,6 +3690,7 @@ const handleBulkDelivery = async () => {
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Image</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Nom</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Slug</th>
+                    <th className="py-3 px-4 border-b border-gray-100 font-medium">Garantie</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
@@ -3706,6 +3708,16 @@ const handleBulkDelivery = async () => {
                       </td>
                       <td className="py-3 px-4 border-b border-gray-100 font-medium text-gray-800">{brand.name}</td>
                       <td className="py-3 px-4 border-b border-gray-100 text-gray-500">{brand.slug}</td>
+                      <td className="py-3 px-4 border-b border-gray-100">
+                        {brand.warranty_label ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <ShieldCheck size={13} />
+                            {brand.warranty_label}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-gray-400">—</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4 border-b border-gray-100 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <button 
@@ -3728,7 +3740,7 @@ const handleBulkDelivery = async () => {
                   ))}
                   {brands.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-8 text-center text-gray-500">
+                      <td colSpan={5} className="py-8 text-center text-gray-500">
                         Aucune marque trouvée. Ajoutez votre première marque !
                       </td>
                     </tr>
@@ -5591,6 +5603,47 @@ const handleBulkDelivery = async () => {
                           />
                         </div>
                       </div>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Label de garantie (optionnel)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        placeholder="Ex: Garantie 12 mois, Garantie 24 mois..."
+                        className="w-full px-4 py-2 rounded-md border border-gray-300 focus:ring-2 focus:ring-orange-500 text-sm"
+                        value={brandForm.warranty_label || ''}
+                        onChange={e => setBrandForm({...brandForm, warranty_label: e.target.value})}
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        {['Garantie 6 mois', 'Garantie 12 mois', 'Garantie 24 mois'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setBrandForm({ ...brandForm, warranty_label: preset })}
+                            className={`text-xs px-2.5 py-1 rounded border transition-colors ${
+                              brandForm.warranty_label === preset
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
+                                : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                        {brandForm.warranty_label && (
+                          <button
+                            type="button"
+                            onClick={() => setBrandForm({ ...brandForm, warranty_label: '' })}
+                            className="text-xs px-2 py-1 rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                          >
+                            Effacer
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500 mt-1.5">
+                        S&apos;affichera automatiquement sur toutes les fiches produits de cette marque. Laissez vide pour ne rien afficher.
+                      </p>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Description courte (optionnelle)</label>

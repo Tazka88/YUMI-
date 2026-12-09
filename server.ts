@@ -888,6 +888,7 @@ app.get('*', async (req, res, next) => {
             CASE WHEN p.image LIKE 'data:image/%' THEN '/api/images/products/' || p.id || '/image/' || p.slug || '.webp' ELSE p.image END as image,
             COALESCE(b.name, p.brand_name, 'Zorando') as brand_name,
             b.slug as brand_slug,
+            b.warranty_label as brand_warranty_label,
             CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
             c.name as category_name,
             c.slug as category_slug,

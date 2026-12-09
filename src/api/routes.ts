@@ -4226,6 +4226,18 @@ router.put('/admin/brands/:id', authenticate, async (req, res) => {
   }
 });
 
+router.patch('/admin/brands/:id/warranty', authenticate, async (req, res) => {
+  const { warranty_label } = req.body;
+  const cleanWarranty = typeof warranty_label === 'string' ? (warranty_label.trim().slice(0, 120) || null) : null;
+  try {
+    await sql`UPDATE brands SET warranty_label = ${cleanWarranty} WHERE id = ${req.params.id}`;
+    clearCache();
+    res.json({ success: true, warranty_label: cleanWarranty });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update brand warranty' });
+  }
+});
+
 router.delete('/admin/brands/:id', authenticate, async (req, res) => {
   try {
     const [productsCount] = await sql`SELECT COUNT(*) as count FROM products WHERE brand_id = ${req.params.id}`;

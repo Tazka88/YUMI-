@@ -144,6 +144,10 @@ export default function AdminDashboard() {
   const [brandForm, setBrandForm] = useState({
     name: '', slug: '', image: '', description: '', seo_title: '', seo_description: '', h1_title: '', seo_content: '', warranty_label: ''
   });
+  const [brandSearchTerm, setBrandSearchTerm] = useState('');
+  const [editingWarrantyBrandId, setEditingWarrantyBrandId] = useState<string | number | null>(null);
+  const [inlineWarrantyDraft, setInlineWarrantyDraft] = useState('');
+  const [savingWarrantyBrandId, setSavingWarrantyBrandId] = useState<string | number | null>(null);
   const [settingsForm, setSettingsForm] = useState<Record<string, any>>({
     announcement_phone: '', announcement_text: '', announcement_bg_color: '#000000', announcement_text_color: '#ffffff', whatsapp_number: '', admin_email: '', site_logo: '', active_theme: 'normal'
   });
@@ -1553,6 +1557,37 @@ const handleBulkDelivery = async () => {
     });
   };
 
+  const handleQuickBrandWarrantyUpdate = async (brandId: string | number, nextWarranty: string) => {
+    const token = localStorage.getItem('adminToken');
+    const clean = nextWarranty.trim().slice(0, 120);
+    setSavingWarrantyBrandId(brandId);
+    try {
+      const res = await fetch(`/api/admin/brands/${brandId}/warranty`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ warranty_label: clean })
+      });
+      if (!res.ok) {
+        toast.error('Impossible de mettre à jour la garantie');
+        return;
+      }
+      const data = await res.json();
+      setBrands(prev => prev.map(b => String(b.id) === String(brandId) ? { ...b, warranty_label: data.warranty_label ?? null } : b));
+      setEditingWarrantyBrandId(null);
+      setInlineWarrantyDraft('');
+      toast.success(data.warranty_label ? `Garantie "${data.warranty_label}" activée` : 'Garantie désactivée');
+      fetch(`/api/brands?_t=${Date.now()}`, { cache: 'no-store' })
+        .then(r => r.json())
+        .then(fresh => { if (Array.isArray(fresh)) setBrands(fresh); })
+        .catch(() => {});
+    } catch (err) {
+      console.error(err);
+      toast.error('Erreur lors de la mise à jour de la garantie');
+    } finally {
+      setSavingWarrantyBrandId(null);
+    }
+  };
+
   const handleSettingsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -1799,8 +1834,8 @@ const handleBulkDelivery = async () => {
               onClick={() => { setActiveTab('brands'); setIsMobileNavOpen(false); }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'brands' ? 'bg-orange-500 text-white font-semibold shadow-md shadow-orange-500/20' : 'text-gray-400 hover:bg-gray-800 hover:text-white'}`}
             >
-              <LayoutDashboard size={18} />
-              <span>Marques</span>
+              <ShieldCheck size={18} />
+              <span>Marques & Garanties</span>
             </button>
             <button
               onClick={() => { setActiveTab('images'); setIsMobileNavOpen(false); }}
@@ -2019,8 +2054,8 @@ const handleBulkDelivery = async () => {
               onClick={() => setActiveTab('brands')}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'brands' ? 'bg-orange-500 text-white font-semibold shadow-md shadow-orange-500/20' : 'text-gray-400 hover:bg-gray-800 hover:text-white'}`}
             >
-              <LayoutDashboard size={18} />
-              <span>Marques</span>
+              <ShieldCheck size={18} />
+              <span>Marques & Garanties</span>
             </button>
             <button 
               onClick={() => setActiveTab('images')}
@@ -2168,7 +2203,7 @@ const handleBulkDelivery = async () => {
                 : activeTab === 'products'
                 ? "Produits & Catégories"
                 : activeTab === 'brands'
-                ? "Gestion des Marques"
+                ? "Gestion des Marques & Garanties"
                 : activeTab === 'blog'
                 ? "Blog & Actualités"
                 : activeTab === 'images'
@@ -3673,15 +3708,35 @@ const handleBulkDelivery = async () => {
 
         {activeTab === 'brands' && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center">
-              <h2 className="text-lg font-bold text-gray-800">Gestion des marques</h2>
-              <button 
-                onClick={() => openBrandModal()}
-                className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-md font-medium transition-colors flex items-center gap-2"
-              >
-                <Plus size={18} />
-                Ajouter une marque
-              </button>
+            <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+                  <ShieldCheck size={20} className="text-emerald-600" />
+                  Gestion des marques & garanties
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Activez un label de garantie (ex : Garantie 12 mois) sur une marque pour l&apos;afficher automatiquement sur toutes ses fiches produits.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    value={brandSearchTerm}
+                    onChange={(e) => setBrandSearchTerm(e.target.value)}
+                    placeholder="Rechercher une marque..."
+                    className="pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 w-52"
+                  />
+                </div>
+                <button 
+                  onClick={() => openBrandModal()}
+                  className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 text-sm shrink-0"
+                >
+                  <Plus size={18} />
+                  Ajouter une marque
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -3690,54 +3745,159 @@ const handleBulkDelivery = async () => {
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Image</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Nom</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium">Slug</th>
-                    <th className="py-3 px-4 border-b border-gray-100 font-medium">Garantie</th>
+                    <th className="py-3 px-4 border-b border-gray-100 font-medium">Label de garantie</th>
                     <th className="py-3 px-4 border-b border-gray-100 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {brands.map(brand => (
-                    <tr key={brand.id} className="hover:bg-gray-50 transition-colors">
-                      <td className="py-3 px-4 border-b border-gray-100">
-                        {brand.image ? (
-                          <img src={brand.image} alt={brand.name} className="w-12 h-12 object-contain p-1 rounded-md border border-gray-200" />
-                        ) : (
-                          <div className="w-12 h-12 bg-gray-100 rounded-md flex items-center justify-center text-gray-400 p-[15px]">
-                            <ImageIcon size={20} />
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 border-b border-gray-100 font-medium text-gray-800">{brand.name}</td>
-                      <td className="py-3 px-4 border-b border-gray-100 text-gray-500">{brand.slug}</td>
-                      <td className="py-3 px-4 border-b border-gray-100">
-                        {brand.warranty_label ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <ShieldCheck size={13} />
-                            {brand.warranty_label}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-gray-400">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 border-b border-gray-100 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button 
-                            onClick={() => openBrandModal(brand)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
-                            title="Modifier"
-                          >
-                            <Edit size={18} />
-                          </button>
-                          <button 
-                            onClick={() => deleteBrand(brand.id)}
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                            title="Supprimer"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {brands
+                    .filter((b) => !brandSearchTerm.trim() || `${b.name} ${b.slug} ${b.warranty_label || ''}`.toLowerCase().includes(brandSearchTerm.trim().toLowerCase()))
+                    .map(brand => {
+                      const isEditingInline = String(editingWarrantyBrandId) === String(brand.id);
+                      const isSavingInline = String(savingWarrantyBrandId) === String(brand.id);
+                      return (
+                        <tr key={brand.id} className="hover:bg-gray-50 transition-colors">
+                          <td className="py-3 px-4 border-b border-gray-100">
+                            {brand.image ? (
+                              <img src={brand.image} alt={brand.name} className="w-12 h-12 object-contain p-1 rounded-md border border-gray-200" />
+                            ) : (
+                              <div className="w-12 h-12 bg-gray-100 rounded-md flex items-center justify-center text-gray-400 p-[15px]">
+                                <ImageIcon size={20} />
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 border-b border-gray-100 font-medium text-gray-800">{brand.name}</td>
+                          <td className="py-3 px-4 border-b border-gray-100 text-gray-500 text-sm">{brand.slug}</td>
+                          <td className="py-3 px-4 border-b border-gray-100">
+                            {isEditingInline ? (
+                              <div className="flex flex-col gap-1.5 min-w-[240px]">
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    maxLength={120}
+                                    autoFocus
+                                    value={inlineWarrantyDraft}
+                                    onChange={(e) => setInlineWarrantyDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleQuickBrandWarrantyUpdate(brand.id, inlineWarrantyDraft);
+                                      } else if (e.key === 'Escape') {
+                                        setEditingWarrantyBrandId(null);
+                                      }
+                                    }}
+                                    placeholder="Ex: Garantie 12 mois"
+                                    className="px-2.5 py-1 text-xs border border-emerald-300 rounded-md focus:ring-2 focus:ring-emerald-500 w-44"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isSavingInline}
+                                    onClick={() => handleQuickBrandWarrantyUpdate(brand.id, inlineWarrantyDraft)}
+                                    className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                                  >
+                                    {isSavingInline ? '...' : 'Valider'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingWarrantyBrandId(null)}
+                                    className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                                    title="Annuler"
+                                  >
+                                    <X size={14} />
+                                  </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {['Garantie 6 mois', 'Garantie 12 mois', 'Garantie 24 mois'].map((preset) => (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      disabled={isSavingInline}
+                                      onClick={() => handleQuickBrandWarrantyUpdate(brand.id, preset)}
+                                      className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-medium"
+                                    >
+                                      {preset}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : brand.warranty_label ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingWarrantyBrandId(brand.id);
+                                    setInlineWarrantyDraft(brand.warranty_label || '');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+                                  title="Cliquer pour modifier le label de garantie"
+                                >
+                                  <ShieldCheck size={13} />
+                                  {brand.warranty_label}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSavingInline}
+                                  onClick={() => handleQuickBrandWarrantyUpdate(brand.id, '')}
+                                  className="text-[11px] text-red-600 hover:text-red-700 hover:bg-red-50 px-1.5 py-0.5 rounded transition-colors"
+                                  title="Désactiver la garantie"
+                                >
+                                  Désactiver
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isSavingInline}
+                                  onClick={() => {
+                                    setEditingWarrantyBrandId(brand.id);
+                                    setInlineWarrantyDraft('Garantie 12 mois');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 transition-colors"
+                                >
+                                  <Plus size={12} />
+                                  Activer garantie
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSavingInline}
+                                  onClick={() => handleQuickBrandWarrantyUpdate(brand.id, 'Garantie 12 mois')}
+                                  className="text-[11px] px-2 py-0.5 rounded bg-gray-100 hover:bg-emerald-50 hover:text-emerald-700 text-gray-600 border border-gray-200 transition-colors"
+                                >
+                                  12 mois
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSavingInline}
+                                  onClick={() => handleQuickBrandWarrantyUpdate(brand.id, 'Garantie 24 mois')}
+                                  className="text-[11px] px-2 py-0.5 rounded bg-gray-100 hover:bg-emerald-50 hover:text-emerald-700 text-gray-600 border border-gray-200 transition-colors"
+                                >
+                                  24 mois
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 border-b border-gray-100 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button 
+                                onClick={() => openBrandModal(brand)}
+                                className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                title="Modifier la marque"
+                              >
+                                <Edit size={18} />
+                              </button>
+                              <button 
+                                onClick={() => deleteBrand(brand.id)}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                                title="Supprimer"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   {brands.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-gray-500">

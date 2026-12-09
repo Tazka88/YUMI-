@@ -14,6 +14,7 @@ import { fetchWithCache, invalidateFetchCache } from '../lib/utils';
 import AppDownloadBanner from '../components/AppDownloadBanner';
 import PromoCampaignBanner from '../components/PromoCampaignBanner';
 import FeaturedBrandsShowcase from '../components/FeaturedBrandsShowcase';
+import BrandSpotlightSections from '../components/BrandSpotlightSections';
 import catTelephonieImg from '../assets/images/cat_telephonie_1793875329557.jpg';
 import catFashionImg from '../assets/images/cat_mode_fashion_1793875330679.jpg';
 import catBeauteImg from '../assets/images/cat_beaute_sante_1793875331075.jpg';
@@ -1066,6 +1067,11 @@ export default function Home() {
       {/* Découvrez nos grandes marques (section indépendante) */}
       {!loadingBrands && brands.length > 0 && (
         <FeaturedBrandsShowcase brands={brands} />
+      )}
+
+      {/* Nos univers par marque (Midea, SChallenge, Enzo, Anker, VGR, Robuste, Kärcher, Bestway, Crown) */}
+      {!loadingBrands && brands.length > 0 && (
+        <BrandSpotlightSections brands={brands} />
       )}
 
       {/* Dynamic Sections */}

@@ -31,6 +31,8 @@ import {
   ArrowDown
 } from 'lucide-react';
 
+import { getEditorialCategoryImage } from '../utils/editorialCategoryImages';
+
 interface ExtractedCategory {
   id: number;
   name: string;
@@ -38,16 +40,6 @@ interface ExtractedCategory {
   level: 'category' | 'subcategory' | 'sub_subcategory';
   image?: string | null;
 }
-
-const BRAND_CATEGORY_IMAGES: Record<string, string> = {
-  'accessoires-automobiles': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/products/prod-32-1781268269611-suvych.webp',
-  'accessoires-photo-video': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/products/prod-207-1781268289219-va2d6.webp',
-  'chargeurs': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/uploads/migrated-products-619-image-1786547239975.webp',
-  'ecouteurs-bluetooth': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/products/prod-215-1781268370725-c6cl5fbc.webp',
-  'montres-connectees': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/products/prod-203-1781268268056-jwr7wwp.webp',
-  'powerbanks': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/products/prod-169-1781268269753-mjbzb.webp',
-  'rasage-et-epilation': 'https://evvbhalgyffagsesmvhu.supabase.co/storage/v1/object/public/images/uploads/tondeuse-a-cheveux-et-barbe-hoco-dar05-lames-en-acier-inoxydable-1-ewnqr.webp'
-};
 
 const CATEGORY_PLACEHOLDER_IMAGE = '/images/placeholder-category.svg';
 
@@ -1247,44 +1239,45 @@ const ROBUSTE_BLOGS = [
               </p>
             )}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {brandCategories.map(cat => {
-              const cardTitle = isNinjaBrand ? `${cat.name} Ninja en Algérie` : `${cat.name} ${brand.name} Algérie`;
-              const categoryImage = cat.image || BRAND_CATEGORY_IMAGES[cat.slug] || CATEGORY_PLACEHOLDER_IMAGE;
+              const cleanCatName = (cat.name || '').trim();
+              const cardTitle = isNinjaBrand ? `${cleanCatName} Ninja en Algérie` : `${cleanCatName} ${brand.name} Algérie`;
+              const categoryImage = getEditorialCategoryImage(cat.slug, cleanCatName) || cat.image || CATEGORY_PLACEHOLDER_IMAGE;
 
               return (
                 <Link
                   key={`${cat.level}-${cat.id}`}
                   to={`/brands/${brand.slug}/${cat.slug}`}
-                  className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 hover:border-orange-200 transition-colors flex flex-col group cursor-pointer"
+                  className="bg-white rounded-2xl shadow-xs border border-gray-100 overflow-hidden hover:border-orange-300 hover:shadow-md transition-all duration-300 flex flex-col group cursor-pointer"
                 >
-                  <div
-                    className="w-full bg-[#f8fafc] rounded-[8px] mb-4 overflow-hidden flex items-center justify-center"
-                    style={{ aspectRatio: '16 / 9' }}
-                  >
+                  <div className="relative w-full aspect-video bg-neutral-100 overflow-hidden">
                     <img
                       src={categoryImage}
                       alt={cardTitle}
                       loading="lazy"
-                      className="w-full h-full object-contain p-2"
-                      style={{ aspectRatio: '16 / 9', borderRadius: '8px' }}
+                      decoding="async"
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500 ease-out"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = CATEGORY_PLACEHOLDER_IMAGE;
                       }}
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent pointer-events-none" />
                   </div>
-                  <h3 className="text-lg font-bold text-gray-800 mb-2">{cardTitle}</h3>
-                  <p className="text-sm text-gray-500 mb-4 flex-1">
-                    {isNinjaBrand && cat.slug === 'air-fryers'
-                      ? 'Friteuses sans huile DualZone, Foodi Flex 10,4 L, Double Stack XL, Foodi MAX et cuves en verre CRISPi.'
-                      : isNinjaBrand && cat.slug === 'bouilloires'
-                      ? 'Bouilloires électriques sans fil à température réglable et maintien au chaud, dont Ninja KT200EU 1,7 L.'
-                      : `Découvrez la gamme de ${cat.name.toLowerCase()} ${brand.name} disponible en Algérie.`}
-                  </p>
-                  <span className="inline-flex items-center text-sm font-bold text-orange-600 group-hover:text-orange-700">
-                    Voir les {cat.name.toLowerCase()} {isNinjaBrand ? 'Ninja' : brand.name}
-                    <ChevronRight size={16} className="ml-1" />
-                  </span>
+                  <div className="p-5 flex-1 flex flex-col">
+                    <h3 className="text-lg font-bold text-gray-900 group-hover:text-orange-600 transition-colors mb-1.5">{cardTitle}</h3>
+                    <p className="text-sm text-gray-500 mb-4 flex-1">
+                      {isNinjaBrand && cat.slug === 'air-fryers'
+                        ? 'Friteuses sans huile DualZone, Foodi Flex 10,4 L, Double Stack XL, Foodi MAX et cuves en verre CRISPi.'
+                        : isNinjaBrand && cat.slug === 'bouilloires'
+                        ? 'Bouilloires électriques sans fil à température réglable et maintien au chaud, dont Ninja KT200EU 1,7 L.'
+                        : `Découvrez la gamme de ${cleanCatName.toLowerCase()} ${brand.name} disponible en Algérie.`}
+                    </p>
+                    <span className="inline-flex items-center text-sm font-bold text-orange-600 group-hover:text-orange-700">
+                      Voir les {cleanCatName.toLowerCase()} {isNinjaBrand ? 'Ninja' : brand.name}
+                      <ChevronRight size={16} className="ml-1 group-hover:translate-x-0.5 transition-transform" />
+                    </span>
+                  </div>
                 </Link>
               );
             })}

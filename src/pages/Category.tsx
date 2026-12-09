@@ -9,6 +9,7 @@ import { getCategoryWithEmoji, stripCategoryEmoji, getCategoryVectorIcon } from 
 import Slider from '../components/Slider';
 import { fetchWithCache } from '../lib/utils';
 import { categorySEOData } from '../utils/seoData';
+import { EDITORIAL_CATEGORY_IMAGES } from '../utils/editorialCategoryImages';
 
 const SUBCATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   // Électroménager
@@ -92,7 +93,7 @@ const SubCategoryCard: React.FC<{
   const explicitImage = item.image && typeof item.image === 'string' && (item.image.startsWith('http') || item.image.startsWith('/api/'))
     ? item.image
     : '';
-  const mappedFallback = SUBCATEGORY_FALLBACK_IMAGES[item.slug] || '';
+  const mappedFallback = SUBCATEGORY_FALLBACK_IMAGES[item.slug] || EDITORIAL_CATEGORY_IMAGES[item.slug] || '';
   const productFallback = !explicitImage && !mappedFallback && item.fallback_image ? item.fallback_image : '';
   const rawImage = explicitImage || mappedFallback || productFallback || item.image || '';
   const isProductFallback = Boolean(productFallback);

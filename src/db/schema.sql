@@ -112,6 +112,8 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_title VARCHAR(255);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_description TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS seo_keywords TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS main_image_alt VARCHAR(255);
+ALTER TABLE products ADD COLUMN IF NOT EXISTS external_id VARCHAR(255);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_external_id_unique ON products(external_id) WHERE external_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS product_images (
   id SERIAL PRIMARY KEY,

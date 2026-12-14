@@ -11,6 +11,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import capiRoutes from './capi.js';
 import ecomdzRoutes, { fetchEcomdzStopdesks } from './ecomdz.js';
+import { createCatalogIntegrationRouter } from './catalogIntegration.js';
 import { getPushDashboardData, broadcastPushCampaign } from '../lib/push.js';
 import { invalidateProductCache } from '../lib/cacheInvalidation.js';
 import voucherRouter, {
@@ -71,6 +72,7 @@ const isPublicCatalogGetPath = (pathStr: string) =>
 router.use((req, res, next) => {
   if (req.method === 'GET') {
     const isPrivate = req.path.startsWith('/admin') || 
+                      req.path.startsWith('/integrations') ||
                       req.path.startsWith('/orders') || 
                       req.path.startsWith('/user') || 
                       req.path.startsWith('/cart') ||
@@ -90,14 +92,17 @@ router.use((req, res, next) => {
     } else if (hasCacheBust || isPrivate || hasAuthHeader) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
-  } else if (req.path.startsWith('/admin/')) {
-    // Bust global memory cache on any admin mutation
+  } else if (req.path.startsWith('/admin/') || req.path.startsWith('/integrations/')) {
+    // Bust global memory cache on any admin or catalog integration mutation
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
       clearCache();
     }
   }
   next();
 });
+
+// Mount dedicated Catalog Importer API (strictly isolated from /admin/*)
+router.use('/integrations/catalog/v1', createCatalogIntegrationRouter({ clearCache, invalidateProductCache }));
 
 // Mount CAPI routes (renamed to app-events to bypass adblockers)
 router.use('/ui-sync', capiRoutes);

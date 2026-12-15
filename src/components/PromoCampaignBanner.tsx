@@ -24,6 +24,12 @@ import {
   isPromoActive,
 } from '../utils/formatPrice';
 
+type ProductWithMeta = Product & {
+  created_at?: string;
+  brand_id?: number | null;
+  brand_name?: string | null;
+};
+
 interface PromoCampaignBannerProps {
   promotions: Product[];
   newProducts: Product[];
@@ -59,29 +65,143 @@ function getMaxDiscountPct(products: Product[]): number {
   return products.reduce((max, p) => Math.max(max, getRealDiscountPct(p)), 0);
 }
 
-function deduplicateValidProducts(items: Product[], limit = 4): Product[] {
+function mulberry32(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  const rand = mulberry32(seed);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function getCreatedTimestamp(product: ProductWithMeta): number {
+  if (product.created_at) {
+    const ts = Date.parse(product.created_at);
+    if (!Number.isNaN(ts)) return ts;
+  }
+  return 0;
+}
+
+function deduplicateValidProducts(items: Product[], limit = 40): ProductWithMeta[] {
   const seen = new Set<string>();
-  const result: Product[] = [];
+  const result: ProductWithMeta[] = [];
   for (const item of items) {
     if (!item || !item.id || !item.slug || !item.image) continue;
     const key = String(item.id);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(item);
+    result.push(item as ProductWithMeta);
     if (result.length >= limit) break;
   }
   return result;
 }
 
-function prioritizeAvailableAndDiscounted(items: Product[]): Product[] {
+function sortByAvailabilityAndRecency(items: ProductWithMeta[]): ProductWithMeta[] {
   return [...items].sort((a, b) => {
     const stockA = Number(a.stock) > 0 ? 1 : 0;
     const stockB = Number(b.stock) > 0 ? 1 : 0;
     if (stockA !== stockB) return stockB - stockA;
-    const discA = getRealDiscountPct(a);
-    const discB = getRealDiscountPct(b);
-    return discB - discA;
+    const tsDiff = getCreatedTimestamp(b) - getCreatedTimestamp(a);
+    if (tsDiff !== 0) return tsDiff;
+    return Number(b.id) - Number(a.id);
   });
+}
+
+function getBrandKey(product: ProductWithMeta): string | null {
+  if (product.brand_id) return `id:${product.brand_id}`;
+  if (product.brand_name && product.brand_name.trim()) {
+    return `name:${product.brand_name.trim().toLowerCase()}`;
+  }
+  return null;
+}
+
+function pickVariedRecentProducts(
+  candidates: ProductWithMeta[],
+  options: {
+    count?: number;
+    usedIds: Set<string>;
+    seed: number;
+    recentWindow?: number;
+    pinLatestCount?: number;
+    preferBrandDiversity?: boolean;
+  }
+): Product[] {
+  const {
+    count = 4,
+    usedIds,
+    seed,
+    recentWindow = 20,
+    pinLatestCount = 0,
+    preferBrandDiversity = true,
+  } = options;
+
+  const valid = deduplicateValidProducts(candidates, 120);
+  if (valid.length === 0) return [];
+
+  const inStock = valid.filter((p) => Number(p.stock) > 0);
+  const basePool = inStock.length >= count ? inStock : valid;
+  const sortedNewest = sortByAvailabilityAndRecency(basePool);
+
+  // Prefer products not yet used in earlier slides
+  const unused = sortedNewest.filter((p) => !usedIds.has(String(p.id)));
+  const pool = unused.length >= count ? unused : sortedNewest;
+
+  const selected: ProductWithMeta[] = [];
+  const selectedIds = new Set<string>();
+  const usedBrands = new Set<string>();
+
+  const trySelectFrom = (list: ProductWithMeta[], enforceBrandDiversity: boolean) => {
+    for (const item of list) {
+      if (selected.length >= count) break;
+      const idKey = String(item.id);
+      if (selectedIds.has(idKey)) continue;
+      const brandKey = getBrandKey(item);
+      if (enforceBrandDiversity && brandKey && usedBrands.has(brandKey)) continue;
+
+      selected.push(item);
+      selectedIds.add(idKey);
+      if (brandKey) usedBrands.add(brandKey);
+    }
+  };
+
+  // Pin 1-2 ultra-recent arrivals (shuffled among the latest 6) when requested
+  if (pinLatestCount > 0) {
+    const ultraLatest = seededShuffle(pool.slice(0, Math.min(6, pool.length)), seed + 7);
+    const cappedUltra = ultraLatest.slice(0, pinLatestCount);
+    trySelectFrom(cappedUltra, preferBrandDiversity);
+  }
+
+  // Rotate across the recent window so every visit highlights fresh products
+  const recentSlice = pool.slice(0, Math.min(recentWindow, pool.length));
+  const rotatedRecent = seededShuffle(recentSlice, seed);
+  trySelectFrom(rotatedRecent, preferBrandDiversity);
+
+  // Relax brand diversity if fewer than `count` items matched
+  if (selected.length < count) {
+    trySelectFrom(rotatedRecent, false);
+  }
+
+  // Final fallback from the remaining sorted pool
+  if (selected.length < count) {
+    trySelectFrom(seededShuffle(pool, seed + 31), false);
+  }
+
+  for (const item of selected) {
+    usedIds.add(String(item.id));
+  }
+
+  return selected;
 }
 
 export default function PromoCampaignBanner({
@@ -91,9 +211,11 @@ export default function PromoCampaignBanner({
   bestSellers,
   brandsCount,
 }: PromoCampaignBannerProps) {
-  const [deepPromos, setDeepPromos] = useState<Product[]>([]);
-  const [electroProducts, setElectroProducts] = useState<Product[]>([]);
-  const [highTechProducts, setHighTechProducts] = useState<Product[]>([]);
+  const [visitSeed, setVisitSeed] = useState(() => Math.floor(Math.random() * 1_000_000) + Date.now());
+  const [recentCatalogProducts, setRecentCatalogProducts] = useState<ProductWithMeta[]>([]);
+  const [deepPromos, setDeepPromos] = useState<ProductWithMeta[]>([]);
+  const [electroProducts, setElectroProducts] = useState<ProductWithMeta[]>([]);
+  const [highTechProducts, setHighTechProducts] = useState<ProductWithMeta[]>([]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
@@ -114,38 +236,47 @@ export default function PromoCampaignBanner({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Fetch category-specific and deep promotional slices (cached via fetchWithCache)
+  // Fetch recent & category-specific promotional slices
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
 
     const loadCampaignInventory = async () => {
       try {
-        const [promoRes, elecPromoRes, elecRes, telPromoRes, infoPromoRes, telRes] = await Promise.all([
-          fetchWithCache('/api/products?promo_active=true&limit=60', { signal, maxAge: 120000 }).catch(() => []),
-          fetchWithCache('/api/products?category=electromenager&promo_active=true&limit=8', { signal, maxAge: 120000 }).catch(() => []),
-          fetchWithCache('/api/products?category=electromenager&limit=8', { signal, maxAge: 120000 }).catch(() => []),
-          fetchWithCache('/api/products?category=telephone&promo_active=true&limit=8', { signal, maxAge: 120000 }).catch(() => []),
-          fetchWithCache('/api/products?category=informatique&promo_active=true&limit=8', { signal, maxAge: 120000 }).catch(() => []),
-          fetchWithCache('/api/products?category=telephone&limit=8', { signal, maxAge: 120000 }).catch(() => []),
+        const [newestRes, promoRes, elecRes, elecPromoRes, telRes, infoRes, telPromoRes, infoPromoRes] = await Promise.all([
+          fetchWithCache('/api/products?sort=newest&limit=36', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?promo_active=true&sort=newest&limit=40', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=electromenager&sort=newest&limit=20', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=electromenager&promo_active=true&sort=newest&limit=12', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=telephone&sort=newest&limit=16', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=informatique&sort=newest&limit=16', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=telephone&promo_active=true&sort=newest&limit=10', { signal, maxAge: 60000 }).catch(() => []),
+          fetchWithCache('/api/products?category=informatique&promo_active=true&sort=newest&limit=10', { signal, maxAge: 60000 }).catch(() => []),
         ]);
 
         if (signal.aborted) return;
 
-        if (Array.isArray(promoRes)) setDeepPromos(promoRes);
+        if (Array.isArray(newestRes)) {
+          setRecentCatalogProducts(deduplicateValidProducts(newestRes, 40));
+        }
+
+        if (Array.isArray(promoRes)) {
+          setDeepPromos(deduplicateValidProducts(promoRes, 45));
+        }
 
         const combinedElec = [
-          ...(Array.isArray(elecPromoRes) ? elecPromoRes : []),
           ...(Array.isArray(elecRes) ? elecRes : []),
+          ...(Array.isArray(elecPromoRes) ? elecPromoRes : []),
         ];
-        setElectroProducts(deduplicateValidProducts(prioritizeAvailableAndDiscounted(combinedElec), 8));
+        setElectroProducts(sortByAvailabilityAndRecency(deduplicateValidProducts(combinedElec, 28)));
 
         const combinedTech = [
-          ...(Array.isArray(infoPromoRes) ? infoPromoRes : []),
-          ...(Array.isArray(telPromoRes) ? telPromoRes : []),
           ...(Array.isArray(telRes) ? telRes : []),
+          ...(Array.isArray(infoRes) ? infoRes : []),
+          ...(Array.isArray(telPromoRes) ? telPromoRes : []),
+          ...(Array.isArray(infoPromoRes) ? infoPromoRes : []),
         ];
-        setHighTechProducts(deduplicateValidProducts(prioritizeAvailableAndDiscounted(combinedTech), 8));
+        setHighTechProducts(sortByAvailabilityAndRecency(deduplicateValidProducts(combinedTech, 32)));
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
           console.warn('PromoCampaignBanner fetch error:', err);
@@ -157,39 +288,79 @@ export default function PromoCampaignBanner({
     return () => controller.abort();
   }, []);
 
-  // Build real-data-driven commercial campaigns
+  // Build real-data-driven commercial campaigns prioritizing newly added products & variety across slides
   const campaigns = useMemo<CampaignSlide[]>(() => {
-    const allPromosPool = prioritizeAvailableAndDiscounted(
+    const usedIds = new Set<string>();
+
+    const allPromosPool = sortByAvailabilityAndRecency(
       deduplicateValidProducts([...deepPromos, ...promotions], 60)
     );
     const activeDiscountPool = allPromosPool.filter((p) => getRealDiscountPct(p) > 0);
-    const topPromoProducts = deduplicateValidProducts(
+    const topPromoProducts = pickVariedRecentProducts(
       activeDiscountPool.length > 0 ? activeDiscountPool : allPromosPool,
-      4
+      {
+        count: 4,
+        usedIds,
+        seed: visitSeed + 101,
+        recentWindow: 24,
+        preferBrandDiversity: true,
+      }
     );
-    const maxRealPromoPct = getMaxDiscountPct(activeDiscountPool.length > 0 ? activeDiscountPool : topPromoProducts);
+    const maxRealPromoPct = getMaxDiscountPct(topPromoProducts);
 
-    const elecPool =
+    const elecCandidates =
       electroProducts.length > 0
-        ? electroProducts.slice(0, 4)
-        : deduplicateValidProducts([...activeDiscountPool, ...bestSellers], 4);
+        ? electroProducts
+        : deduplicateValidProducts([...recentCatalogProducts, ...activeDiscountPool, ...bestSellers], 24);
+    const elecPool = pickVariedRecentProducts(elecCandidates, {
+      count: 4,
+      usedIds,
+      seed: visitSeed + 202,
+      recentWindow: 20,
+      pinLatestCount: 1,
+      preferBrandDiversity: true,
+    });
     const maxElecPct = getMaxDiscountPct(elecPool);
 
-    const techPool =
+    const techCandidates =
       highTechProducts.length > 0
-        ? highTechProducts.slice(0, 4)
-        : deduplicateValidProducts([...activeDiscountPool, ...popularProducts], 4);
+        ? highTechProducts
+        : deduplicateValidProducts([...recentCatalogProducts, ...activeDiscountPool, ...popularProducts], 24);
+    const techPool = pickVariedRecentProducts(techCandidates, {
+      count: 4,
+      usedIds,
+      seed: visitSeed + 303,
+      recentWindow: 20,
+      pinLatestCount: 1,
+      preferBrandDiversity: true,
+    });
     const maxTechPct = getMaxDiscountPct(techPool);
 
-    const newPool = deduplicateValidProducts(
-      prioritizeAvailableAndDiscounted([...newProducts, ...popularProducts]),
-      4
+    // Slide 4: Strictly showcase the most recently added products on the site
+    const newestPool = pickVariedRecentProducts(
+      [...recentCatalogProducts, ...newProducts],
+      {
+        count: 4,
+        usedIds,
+        seed: visitSeed + 404,
+        recentWindow: 20,
+        pinLatestCount: 2,
+        preferBrandDiversity: true,
+      }
     );
-    const maxNewPct = getMaxDiscountPct(newPool);
+    const maxNewPct = getMaxDiscountPct(newestPool);
 
-    const brandValuePool = deduplicateValidProducts(
-      prioritizeAvailableAndDiscounted([...bestSellers, ...popularProducts, ...activeDiscountPool]),
-      4
+    // Slide 5: Fresh mix of recent products + popular / best-sellers across distinct brands
+    const brandValuePool = pickVariedRecentProducts(
+      [...recentCatalogProducts, ...bestSellers, ...popularProducts, ...activeDiscountPool],
+      {
+        count: 4,
+        usedIds,
+        seed: visitSeed + 505,
+        recentWindow: 28,
+        pinLatestCount: 1,
+        preferBrandDiversity: true,
+      }
     );
     const maxBrandValuePct = getMaxDiscountPct(brandValuePool);
 
@@ -252,14 +423,14 @@ export default function PromoCampaignBanner({
         subheadline:
           'Nouveaux arrivages en stock réel : comparez et commandez en 2 clics.',
         badgeMain: maxNewPct > 0 ? `-${maxNewPct}%` : 'Nouveau',
-        badgeSecondary: 'Meilleurs prix Algérie',
+        badgeSecondary: 'Derniers arrivages',
         ctaLabel: 'Découvrir les offres',
         ctaHref: '/category/all?sort=newest&title=Nouveaut%C3%A9s',
         ctaVariant: 'white',
         gradientClass: 'from-[#FF5500] via-[#E63917] to-[#B91C1C]',
         accentGlowClass: 'bg-amber-200/25',
         icon: Sparkles,
-        products: newPool,
+        products: newestPool,
       },
       {
         id: 'grandes-marques-58-wilayas',
@@ -269,7 +440,7 @@ export default function PromoCampaignBanner({
           brandsCount > 0 ? `${brandsCount} marques authentiques` : 'Grandes marques officielles'
         } • Paiement à la livraison dans les 58 wilayas.`,
         badgeMain: maxBrandValuePct > 0 ? `-${maxBrandValuePct}%` : '58 Wilayas',
-        badgeSecondary: 'Paiement à la livraison',
+        badgeSecondary: 'Marques officielles',
         ctaLabel: 'Découvrir les offres',
         ctaHref: '/brands',
         ctaVariant: 'yellow',
@@ -282,6 +453,8 @@ export default function PromoCampaignBanner({
 
     return slides.filter((slide) => slide.products.length > 0);
   }, [
+    visitSeed,
+    recentCatalogProducts,
     deepPromos,
     promotions,
     electroProducts,
@@ -305,12 +478,16 @@ export default function PromoCampaignBanner({
       return;
     }
     const timer = window.setInterval(() => {
+      const nextIdx = (activeIndex + 1) % campaigns.length;
       setSlideDirection('next');
-      setActiveIndex((prev) => (prev + 1) % campaigns.length);
+      setActiveIndex(nextIdx);
+      if (nextIdx === 0) {
+        setVisitSeed((s) => s + 137);
+      }
     }, AUTOPLAY_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [campaigns.length, isPaused, manualPause, prefersReducedMotion]);
+  }, [activeIndex, campaigns.length, isPaused, manualPause, prefersReducedMotion]);
 
   if (campaigns.length === 0) {
     return null;

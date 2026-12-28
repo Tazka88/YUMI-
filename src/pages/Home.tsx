@@ -783,7 +783,7 @@ export default function Home() {
     };
 
     loadCategories(false);
-    fetchWithCache('/api/brands', { signal }).then(data => { if (Array.isArray(data)) setBrands(data); setLoadingBrands(false); }).catch(err => { handleFetchError(err); setLoadingBrands(false); });
+    fetchWithCache('/api/brands?light=1', { signal }).then(data => { if (Array.isArray(data)) setBrands(data); setLoadingBrands(false); }).catch(err => { handleFetchError(err); setLoadingBrands(false); });
     
     Promise.all([
       fetchDynamic('/api/products?sort=trending&limit=12').then(data => { if (Array.isArray(data)) setPopularProducts(data); }),

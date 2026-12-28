@@ -23,16 +23,23 @@ export default function AdminLogin() {
         body: JSON.stringify({ username, password })
       });
 
-      const data = await res.json();
+      let data: any = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
 
-      if (res.ok) {
+      if (res.ok && data.token) {
         localStorage.setItem('adminToken', data.token);
         navigate('/admin-7xK9pL2q/dashboard');
+      } else if (res.status === 503 || res.status === 504) {
+        setError(data.error || 'Le serveur met trop de temps à répondre. Veuillez réessayer dans quelques secondes.');
       } else {
         setError(data.error || 'Identifiants invalides');
       }
     } catch (err) {
-      setError('Erreur de connexion au serveur');
+      setError('Erreur de connexion au serveur. Veuillez réessayer.');
     } finally {
       setLoading(false);
     }
@@ -105,10 +112,6 @@ export default function AdminLogin() {
             )}
           </button>
         </form>
-        
-        <div className="mt-6 text-center text-xs text-gray-400">
-          Identifiants par défaut: admin / admin123
-        </div>
       </div>
     </div>
   );

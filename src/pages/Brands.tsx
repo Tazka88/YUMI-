@@ -10,7 +10,7 @@ export default function Brands() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchWithCache('/api/brands', { signal: controller.signal })
+    fetchWithCache('/api/brands?light=1', { signal: controller.signal })
       .then(data => {
         if (Array.isArray(data)) {
           setBrands(data);

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sql, isDbConnectionError } from '../db/setup.js';
+import { sql, isDbConnectionError, withQueryTimeout } from '../db/setup.js';
 import { getSupabase } from '../lib/supabase.js';
 import { sendOrderConfirmationEmail, sendOrderStatusEmail, sendAdminNotificationEmail, sendContactEmail, sendCustomerCustomEmail, getEmailConfigStatus } from '../lib/email.js';
 import bcrypt from 'bcryptjs';
@@ -109,9 +109,16 @@ router.use('/ui-sync', capiRoutes);
 
 // Public route to serve product images (converts base64 data:image into binary webp with permanent caching for Googlebot & browsers)
 router.get(['/images/products/:id/image', '/images/products/:id/image/:filename'], async (req, res) => {
-  const { id } = req.params;
+  const numericId = Number(req.params.id);
+  if (!Number.isInteger(numericId) || numericId <= 0) {
+    return res.status(400).send('Invalid product id');
+  }
   try {
-    const [prod] = await sql`SELECT image FROM products WHERE id = ${id}`;
+    const [prod] = await withQueryTimeout(
+      sql`SELECT image FROM products WHERE id = ${numericId} LIMIT 1`,
+      6000,
+      'product image lookup'
+    );
     if (!prod || !prod.image) return res.status(404).send('Image not found');
     
     if (prod.image.startsWith('data:image/')) {
@@ -121,13 +128,21 @@ router.get(['/images/products/:id/image', '/images/products/:id/image/:filename'
         const buffer = Buffer.from(matches[2], 'base64');
         res.setHeader('Content-Type', contentType);
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Vercel-CDN-Cache-Control', 'max-age=31536000, immutable');
+        res.setHeader('CDN-Cache-Control', 'max-age=31536000, immutable');
         return res.send(buffer);
       }
-    } else if (prod.image.startsWith('http')) {
+    } else if (prod.image.startsWith('https://') || prod.image.startsWith('http://')) {
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+      res.setHeader('Vercel-CDN-Cache-Control', 'max-age=86400');
+      res.setHeader('CDN-Cache-Control', 'max-age=86400');
       return res.redirect(302, prod.image);
     }
     return res.status(404).send('Not found');
   } catch (e) {
+    if (isDbConnectionError(e)) {
+      return res.status(503).send('Database temporarily unavailable');
+    }
     return res.status(500).send('Error loading image');
   }
 });
@@ -143,6 +158,15 @@ router.use('/', voucherRouter);
 const processImage = (table: string, id: number | string, field: string, image: string | null, slug?: string) => {
   if (!image) return null;
   if (image.startsWith('/api/images/')) return image;
+
+  // Serve public Supabase Storage URLs directly instead of bouncing through a serverless function + DB lookup + 302 redirect
+  if (
+    table !== 'brands' &&
+    image.startsWith('https://') &&
+    image.includes('.supabase.co/storage/v1/object/public/')
+  ) {
+    return image;
+  }
   
   let hash = '';
   if (image.startsWith('data:image/')) {
@@ -424,15 +448,30 @@ router.get(['/images/:table/:id/:field', '/images/:table/:id/:field/:seoSlug'], 
   try {
     let imageData: string | null = null;
 
-    // Try direct SQL query first
+    // Direct parameterized SQL query (table & field strictly allowlisted above)
     try {
-      let query;
+      let result: any[];
       if (table === 'settings') {
-        query = `SELECT ${field} FROM ${table} WHERE key = '${id}'`;
+        const cleanKey = String(id || '').trim();
+        if (!cleanKey || cleanKey.length > 120) {
+          return res.status(400).json({ error: 'Invalid setting key' });
+        }
+        result = await withQueryTimeout(
+          sql`SELECT ${sql(field)} FROM ${sql(table)} WHERE key = ${cleanKey} LIMIT 1`,
+          6000,
+          'settings image lookup'
+        );
       } else {
-        query = `SELECT ${field} FROM ${table} WHERE id = ${id}`;
+        const numericId = Number(id);
+        if (!Number.isInteger(numericId) || numericId <= 0) {
+          return res.status(400).json({ error: 'Invalid id' });
+        }
+        result = await withQueryTimeout(
+          sql`SELECT ${sql(field)} FROM ${sql(table)} WHERE id = ${numericId} LIMIT 1`,
+          6000,
+          'table image lookup'
+        );
       }
-      const result = await sql.unsafe(query);
       if (result && result.length > 0 && result[0][field]) {
         imageData = result[0][field];
       }
@@ -535,7 +574,7 @@ if (process.env.NODE_ENV === 'production' && JWT_SECRET === 'zorando-secret-key-
 // Rate Limiter for Login
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  max: 10,
   message: { error: 'Trop de tentatives de connexion, réessayez plus tard.' }
 });
 
@@ -597,31 +636,50 @@ export const authenticate = async (req: any, res: any, next: any) => {
 
 // --- AUTH ---
 router.post('/admin/login', loginLimiter, async (req, res) => {
-  const { username, password } = req.body;
+  const rawIdentifier = typeof req.body?.username === 'string'
+    ? req.body.username
+    : (typeof req.body?.email === 'string' ? req.body.email : '');
+  const username = rawIdentifier.trim();
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Identifiant et mot de passe requis' });
+  }
   
-  // Try Supabase Auth first if configured
+  // Try Supabase Auth first if configured (with strict timeout so login never hangs)
   const supabase = getSupabase();
-  if (supabase) {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: username,
-      password: password
-    });
-    
-    if (data?.session) {
-      return res.json({ token: data.session.access_token });
+  if (supabase && username.includes('@')) {
+    try {
+      const authRes = await withQueryTimeout(
+        supabase.auth.signInWithPassword({ email: username, password }),
+        6000,
+        'supabase admin auth'
+      );
+      if (authRes?.data?.session) {
+        return res.json({ token: authRes.data.session.access_token });
+      }
+    } catch (authErr: any) {
+      console.warn('Supabase Auth login fallback to local DB:', authErr?.message || authErr);
     }
-    // If Supabase login fails (e.g. user not migrated yet), we fall through to local DB
   }
 
   // Fallback to local DB
   try {
-    const [user] = await sql`SELECT * FROM users WHERE email = ${username}`;
-    if (!user || !bcrypt.compareSync(password, user.password)) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+    const [user] = await withQueryTimeout(
+      sql`SELECT id, email, password, role FROM users WHERE email = ${username} LIMIT 1`,
+      8000,
+      'admin login user lookup'
+    );
+    const passwordOk = user ? await bcrypt.compare(password, user.password) : false;
+    if (!user || !passwordOk) {
+      return res.status(401).json({ error: 'Identifiants invalides' });
     }
-    const token = jwt.sign({ id: user.id, username: user.email }, JWT_SECRET, { expiresIn: '1d' });
+    const token = jwt.sign({ id: user.id, username: user.email, role: user.role }, JWT_SECRET, { expiresIn: '1d' });
     res.json({ token });
   } catch (err) {
+    if (isDbConnectionError(err)) {
+      return res.status(503).json({ error: 'Base de données temporairement lente. Veuillez réessayer dans un instant.' });
+    }
     res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -975,7 +1033,11 @@ router.get('/settings', async (req, res) => {
 
     // Settings specific CDN caching policy
     res.setHeader('Cache-Control', 'max-age=0, s-maxage=60, stale-while-revalidate=300');
-    const settings = await sql`SELECT "key", CASE WHEN value LIKE 'data:image/%' THEN '/api/images/settings/' || "key" || '/value?v=' || LENGTH(value) ELSE value END as value FROM settings WHERE "key" != 'admin_email'`;
+    const settings = await withQueryTimeout(
+      sql`SELECT "key", CASE WHEN value LIKE 'data:image/%' THEN '/api/images/settings/' || "key" || '/value?v=' || LENGTH(value) ELSE value END as value FROM settings WHERE "key" != 'admin_email'`,
+      10000,
+      'settings lookup'
+    );
     const settingsObj = settings.reduce((acc: any, setting: any) => {
       let val = setting.value;
       if (setting.key === 'site_logo' || setting.key.startsWith('theme_image_')) {
@@ -988,7 +1050,8 @@ router.get('/settings', async (req, res) => {
     setCache(cacheKey, settingsObj, 60); // Cache for 60 mins globally
     res.json(settingsObj);
   } catch (err: any) {
-    res.status(500).json({ error: 'Failed to fetch settings', details: err.message, stack: err.stack });
+    const status = isDbConnectionError(err) ? 503 : 500;
+    res.status(status).json({ error: 'Failed to fetch settings' });
   }
 });
 
@@ -1014,7 +1077,11 @@ router.get('/hero-banners', async (req, res) => {
 
   try {
     res.setHeader('Cache-Control', 'max-age=0, s-maxage=60, stale-while-revalidate=300');
-    const sliderImages = await sql`SELECT ${sql.unsafe(SLIDER_IMAGES_COLS)} FROM slider_images ORDER BY position ASC, id ASC`;
+    const sliderImages = await withQueryTimeout(
+      sql`SELECT ${sql.unsafe(SLIDER_IMAGES_COLS)} FROM slider_images ORDER BY position ASC, id ASC`,
+      10000,
+      'hero banners lookup'
+    );
     
     // Process images to route through our API for sizing and WebP conversion
     const processedImages = sliderImages.map((s: any) => ({
@@ -1027,7 +1094,7 @@ router.get('/hero-banners', async (req, res) => {
     res.json(processedImages);
 
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch slider images' });
+    res.status(isDbConnectionError(err) ? 503 : 500).json({ error: 'Failed to fetch slider images' });
   }
 });
 
@@ -1113,12 +1180,16 @@ router.put('/hero-banners/reorder', authenticate, async (req, res) => {
 
 router.get('/brands', async (req, res) => {
   try {
-    const cacheKey = 'brands_all';
+    const isLight = req.query.light === '1' || req.query.light === 'true';
+    const cacheKey = isLight ? 'brands_light' : 'brands_all';
     const cached = getCache(cacheKey);
     if (cached) return res.json(cached);
 
     res.setHeader('Cache-Control', 'max-age=0, s-maxage=60, stale-while-revalidate=300');
-    const brands = await sql`SELECT ${sql.unsafe(BRANDS_COLS)} FROM brands ORDER BY name ASC`;
+    const query = isLight
+      ? sql`SELECT id, name, slug, warranty_label, image as image FROM brands ORDER BY name ASC`
+      : sql`SELECT ${sql.unsafe(BRANDS_COLS)} FROM brands ORDER BY name ASC`;
+    const brands = await withQueryTimeout(query, 10000, 'brands lookup');
     
     brands.forEach((b: any) => {
       b.image = processImage('brands', b.id, 'image', b.image);
@@ -1128,7 +1199,7 @@ router.get('/brands', async (req, res) => {
 
   } catch (err: any) {
     console.error('Failed to fetch brands:', err);
-    res.status(500).json({ error: 'Failed to fetch brands', details: err.message, stack: err.stack });
+    res.status(isDbConnectionError(err) ? 503 : 500).json({ error: 'Failed to fetch brands' });
   }
 });
 
@@ -1301,12 +1372,14 @@ router.get('/categories', async (req, res) => {
       return row;
     };
 
+    const fetchCategoryTreeBounded = () => withQueryTimeout(fetchCategoryTree(), 9000, 'categories tree');
+
     let row: any;
     try {
-      row = await fetchCategoryTree();
+      row = await fetchCategoryTreeBounded();
     } catch (firstErr) {
       if (isDbConnectionError(firstErr)) {
-        row = await fetchCategoryTree();
+        row = await fetchCategoryTreeBounded();
       } else {
         throw firstErr;
       }
@@ -1520,7 +1593,7 @@ router.get('/products', async (req, res) => {
       orderClause = sql`ORDER BY array_position(${idArray}, p.id) ASC NULLS LAST`;
     }
 
-    const products = await sql`
+    const products = await withQueryTimeout(sql`
       SELECT ${sql.unsafe(PRODUCT_LIST_COLS)}, COALESCE(p.brand_name, b.name) as brand_name, b.slug as brand_slug, b.warranty_label as brand_warranty_label, CASE WHEN b.image LIKE 'data:image/%' THEN '/api/images/brands/' || b.id || '/image?v=' || LENGTH(b.image) ELSE b.image END as brand_image,
       (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id) as reviews_count,
       (SELECT COALESCE(AVG(rating), 0) FROM reviews r WHERE r.product_id = p.id) as avg_rating
@@ -1542,7 +1615,7 @@ router.get('/products', async (req, res) => {
         AND (${idArray.length > 0 ? sql`p.id = ANY(${idArray})` : sql`true`})
       ${orderClause}
       LIMIT ${effectiveLimit} OFFSET ${offset}
-    `;
+    `, 10000, 'products list lookup');
     
     products.forEach(p => {
       try {
@@ -2816,16 +2889,22 @@ router.post('/admin/delete-media', authenticate, async (req, res) => {
 
 router.get('/admin/stats', authenticate, async (req, res) => {
   try {
-    const [totalOrders] = await sql`SELECT COUNT(*) as count FROM orders`;
-    const [totalRevenue] = await sql`SELECT SUM(total_amount) as total FROM orders WHERE status = 'livrée'`;
-    const [lowStock] = await sql`SELECT COUNT(*) as count FROM products WHERE stock < 5`;
+    const [[totalOrders], [totalRevenue], [lowStock]] = await withQueryTimeout(
+      Promise.all([
+        sql`SELECT COUNT(*) as count FROM orders`,
+        sql`SELECT SUM(total_amount) as total FROM orders WHERE status = 'livrée'`,
+        sql`SELECT COUNT(*) as count FROM products WHERE stock < 5`
+      ]),
+      10000,
+      'admin stats lookup'
+    );
     res.json({
       orders: totalOrders.count,
       revenue: totalRevenue.total || 0,
       lowStock: lowStock.count
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch stats' });
+    res.status(isDbConnectionError(err) ? 503 : 500).json({ error: 'Failed to fetch stats' });
   }
 });
 
